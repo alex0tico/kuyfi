@@ -36,3 +36,17 @@ export const contextInput = z
 	.describe('Campaign context, the same JSON as the "context" block of the Kuyfi CLI configuration.');
 
 export const setContextInput = z.strictObject({ context: contextInput, seed: seedInput });
+
+export const contractId = z.string().describe("Soroban contract address on Testnet (56 characters, starts with C).");
+export const network = z.string().optional().describe('Only "testnet" is supported; any other value is rejected.');
+
+export const fuzzContractInput = z.strictObject({
+	contract_id: contractId,
+	mode: z.string().optional().describe('Only "simulate" (default).'),
+	max_vectors: z.number().int().optional().describe("Vectors to simulate, 1-50 (default 20)."),
+	network,
+	context_id: z.string().optional().describe("A context_id returned by set_context (yours, less than 24 hours old)."),
+	seed: seedInput.describe(
+		`Integer 0-${MAX_SEED} that drives every generated test datum. Overrides the seed fixed in the context. Absent: the context's seed, else a generated one; either way it is recorded in the report.`,
+	),
+});

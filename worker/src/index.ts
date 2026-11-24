@@ -4,12 +4,10 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { createMcpHandler, getMcpAuthContext } from "agents/mcp/server";
 import { z } from "zod";
 import { GitHubHandler } from "./github-handler";
-import { setContextInput } from "./schemas";
+import { contractId, fuzzContractInput, network, setContextInput } from "./schemas";
 import { fuzzContract, getReport, listFunctions, reportCard, scanContractTool, setContext, type ToolContext } from "./tools";
 import type { Props } from "./utils";
 
-const contractId = z.string().describe("Soroban contract address on Testnet (56 characters, starts with C).");
-const network = z.string().optional().describe('Only "testnet" is supported; any other value is rejected.');
 
 function createServer(): McpServer {
 	const server = new McpServer({ name: "Kuyfi MCP", version: "0.0.1" });
@@ -73,13 +71,8 @@ function createServer(): McpServer {
 		"fuzz_contract",
 		{
 			description:
-				'Run generated attack vectors against a Soroban contract on Testnet in SIMULATION only (nothing is signed or sent). Results are findings, inconclusive results and "not evaluated" vectors; zero findings is not a security guarantee. Limited to 20 runs per hour per user.',
-			inputSchema: z.object({
-				contract_id: contractId,
-				mode: z.string().optional().describe('Only "simulate" (default).'),
-				max_vectors: z.number().int().optional().describe("Vectors to simulate, 1-50 (default 20)."),
-				network,
-			}),
+				'Run generated attack vectors against a Soroban contract on Testnet in SIMULATION only (nothing is signed or sent). Results are findings, inconclusive results and "not evaluated" vectors; zero findings is not a security guarantee. Optional context_id (from set_context) supplies roles and known values; every finding lists the provenance of each input, and the report records the seed so the run can be repeated. Limited to 20 runs per hour per user.',
+			inputSchema: fuzzContractInput,
 		},
 		(args) => fuzzContract(ctx, args),
 	);

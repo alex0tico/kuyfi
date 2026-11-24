@@ -6,7 +6,7 @@ import {buildScanReport, toPublicFunction} from './core/public_scan.js';
 import {scanContract, ScanError} from './core/scanner.js';
 import type {ScanResult} from './core/scanner.js';
 import {buildCardModel, buildCardSvg, cardText} from './core/report_card.js';
-import {consumeQuota, loadReport, newContextId, newReportId, saveContext, saveReport} from './core/storage.js';
+import {consumeQuota, loadContext, loadReport, newContextId, newReportId, saveContext, saveReport} from './core/storage.js';
 
 export const FUZZ_PER_HOUR = 20;
 export const SCAN_PER_HOUR = 60;
@@ -180,7 +180,7 @@ export function setContext(ctx: ToolContext, args: {context: unknown; seed?: num
 
 export function fuzzContract(
 	ctx: ToolContext,
-	args: {contract_id: string; mode?: string; max_vectors?: number; network?: string},
+	args: {contract_id: string; mode?: string; max_vectors?: number; network?: string; context_id?: string; seed?: number},
 ): Promise<ToolResult> {
 	return guarded(async () => {
 		const login = requireLogin(ctx);
@@ -188,11 +188,33 @@ export function fuzzContract(
 		parseMode(args.mode);
 		const contractId = parseContractId(args.contract_id);
 		const maxVectors = parseMaxVectors(args.max_vectors);
+		const seedArg = parseSeed(args.seed);
+		// Before the quota: a wrong, expired or foreign context_id costs no run.
+		const saved = args.context_id === undefined ? undefined : await loadContext(ctx.kv, login, args.context_id);
 		const quota = await consumeQuota(ctx.kv, login, 'fuzz', FUZZ_PER_HOUR);
 		const scan = await doScan(ctx, contractId);
-		const report = await runFuzz(scan, {maxVectors, subrequestBudget: ctx.subrequestBudget ?? DEFAULT_SUBREQUEST_BUDGET}, newReportId());
+		// The call's seed wins over the one fixed in the context; neither: runFuzz generates one.
+		const seed = seedArg ?? saved?.seed;
+		const fuzz = await runFuzz(
+			scan,
+			{
+				maxVectors,
+				subrequestBudget: ctx.subrequestBudget ?? DEFAULT_SUBREQUEST_BUDGET,
+				...(seed === undefined ? {} : {seed}),
+				...(saved ? {context: saved.context} : {}),
+			},
+			newReportId(),
+		);
+		// The stored report names its context, so get_report shows what drove the run.
+		const report = saved ? {...fuzz, contextId: saved.contextId} : fuzz;
 		await saveReport(ctx.kv, login, report);
-		return ok({report_id: report.reportId, expires_in: '24h', fuzz_calls_this_hour: `${quota.used}/${quota.limit}`, ...report});
+		return ok({
+			report_id: report.reportId,
+			expires_in: '24h',
+			fuzz_calls_this_hour: `${quota.used}/${quota.limit}`,
+			...(saved ? {context_id: saved.contextId} : {}),
+			...report,
+		});
 	});
 }
 
