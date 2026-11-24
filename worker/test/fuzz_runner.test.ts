@@ -138,3 +138,12 @@ describe('runFuzz context', () => {
 		expect(report.findings.every(f => f.inputs.every(i => i.source !== 'configured_context'))).toBe(true);
 	});
 });
+
+describe('runFuzz provenance definition', () => {
+	it('describes a simulation-only run (no broadcast or campaign wording)', async () => {
+		recordSimulations();
+		const report = await runFuzz(await scan(), {...options, seed: 7}, REPORT_ID, NOW);
+		expect(report.provenance.definition).toMatch(/simulat/);
+		expect(report.provenance.definition).not.toMatch(/broadcast|campaign/i);
+	});
+});
