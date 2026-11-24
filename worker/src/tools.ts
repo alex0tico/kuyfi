@@ -1,14 +1,18 @@
 import {rpc as SorobanRpc} from '@stellar/stellar-sdk';
+import {ContextConfigError, parseContextConfig} from './core/context_config.js';
 import {runFuzz, SCAN_SUBREQUESTS} from './core/fuzz_runner.js';
-import {assertTestnet, parseContractId, parseMaxVectors, parseMode, testnetRpcUrl, ToolError} from './core/guards.js';
+import {assertTestnet, parseContractId, parseMaxVectors, parseMode, parseSeed, testnetRpcUrl, ToolError} from './core/guards.js';
 import {buildScanReport, toPublicFunction} from './core/public_scan.js';
 import {scanContract, ScanError} from './core/scanner.js';
 import type {ScanResult} from './core/scanner.js';
 import {buildCardModel, buildCardSvg, cardText} from './core/report_card.js';
-import {consumeQuota, loadReport, newReportId, saveReport} from './core/storage.js';
+import {consumeQuota, loadReport, newContextId, newReportId, saveContext, saveReport} from './core/storage.js';
 
 export const FUZZ_PER_HOUR = 20;
 export const SCAN_PER_HOUR = 60;
+export const CONTEXT_PER_HOUR = 30;
+/** Roles + known values per context: keeps each KV entry small. */
+export const MAX_CONTEXT_ENTRIES = 50;
 const DEFAULT_SUBREQUEST_BUDGET = 50; // Workers Free plan; raise via SUBREQUEST_BUDGET on a paid plan.
 
 export interface ToolContext {
@@ -133,6 +137,44 @@ export function reportCard(ctx: ToolContext, args: {report_id: string}): Promise
 			// The text summary still carries everything the image would.
 			return {content: [{type: 'text', text: `${summary}\n\n(The image could not be generated.)`}]};
 		}
+	});
+}
+
+/**
+ * Validates and saves a campaign context (roles, known values, optional seed)
+ * for 24 h, private to its creator. Returns the context_id for fuzz_contract.
+ */
+export function setContext(ctx: ToolContext, args: {context: unknown; seed?: number}): Promise<ToolResult> {
+	return guarded(async () => {
+		const login = requireLogin(ctx);
+		const seed = parseSeed(args.seed);
+		let context;
+		try {
+			context = parseContextConfig(args.context);
+		} catch (error) {
+			if (error instanceof ContextConfigError) throw new ToolError(error.message);
+			throw error;
+		}
+
+		const keys = [...Object.keys(context.roles).map(k => `roles.${k}`), ...Object.keys(context.knownValues).map(k => `knownValues.${k}`)];
+		if (keys.length > MAX_CONTEXT_ENTRIES) {
+			throw new ToolError(`A context may hold at most ${MAX_CONTEXT_ENTRIES} roles and known values in total (got ${keys.length}).`);
+		}
+
+		await consumeQuota(ctx.kv, login, 'context', CONTEXT_PER_HOUR);
+		const contextId = newContextId();
+		await saveContext(ctx.kv, login, {contextId, context, ...(seed === undefined ? {} : {seed})});
+		return ok({
+			context_id: contextId,
+			expires_in: '24h',
+			keys,
+			seed: seed ?? null,
+			note:
+				'Pass context_id to fuzz_contract. A key replaces a generated value only for a parameter with the same name and type; keys that match nothing are listed in the report as context.keysUnused. ' +
+				(seed === undefined
+					? 'No seed is fixed: each run generates one and records it in its report.'
+					: 'This seed is used by every run with this context unless fuzz_contract is given its own seed.'),
+		});
 	});
 }
 

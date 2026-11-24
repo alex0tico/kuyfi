@@ -4,7 +4,8 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { createMcpHandler, getMcpAuthContext } from "agents/mcp/server";
 import { z } from "zod";
 import { GitHubHandler } from "./github-handler";
-import { fuzzContract, getReport, listFunctions, reportCard, scanContractTool, type ToolContext } from "./tools";
+import { setContextInput } from "./schemas";
+import { fuzzContract, getReport, listFunctions, reportCard, scanContractTool, setContext, type ToolContext } from "./tools";
 import type { Props } from "./utils";
 
 const contractId = z.string().describe("Soroban contract address on Testnet (56 characters, starts with C).");
@@ -56,6 +57,16 @@ function createServer(): McpServer {
 			inputSchema: z.object({ report_id: z.string().describe("The report_id returned by scan_contract or fuzz_contract.") }),
 		},
 		(args) => reportCard(ctx, args),
+	);
+
+	server.registerTool(
+		"set_context",
+		{
+			description:
+				"Save a campaign context for fuzz_contract: roles (name -> address) and known values (name -> typed value) that replace generated inputs for parameters with the same name and type, plus an optional seed. Returns a context_id. Private to you; expires after 24 hours. Limited to 30 per hour per user.",
+			inputSchema: setContextInput,
+		},
+		(args) => setContext(ctx, args),
 	);
 
 	server.registerTool(

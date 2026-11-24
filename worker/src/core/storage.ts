@@ -86,7 +86,7 @@ export async function loadReport(
 export async function consumeQuota(
 	kv: KVNamespace,
 	owner: string,
-	bucket: 'fuzz' | 'scan',
+	bucket: 'fuzz' | 'scan' | 'context',
 	limit: number,
 	now: Date = new Date(),
 ): Promise<{used: number; limit: number}> {

@@ -1,5 +1,6 @@
 import {StrKey} from '@stellar/stellar-sdk';
 import {TESTNET_RPC_URL} from './network.js';
+import {MAX_SEED} from './seed.js';
 
 export class ToolError extends Error {
 	constructor(message: string) {
@@ -56,4 +57,14 @@ export function parseMaxVectors(value: number | undefined): number {
 /** Fixed Testnet RPC; the URL is never taken from user input. */
 export function testnetRpcUrl(): string {
 	return TESTNET_RPC_URL;
+}
+
+/** Same range as the CLI's --seed: an integer from 0 to 2^32-1, never coerced. */
+export function parseSeed(value: number | undefined): number | undefined {
+	if (value === undefined) return undefined;
+	if (!Number.isInteger(value) || value < 0 || value > MAX_SEED) {
+		throw new ToolError(`seed must be an integer from 0 to ${MAX_SEED}.`);
+	}
+
+	return value;
 }
