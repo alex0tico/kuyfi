@@ -1,6 +1,46 @@
+import type {ContextConfig} from './context_config.js';
 import {ToolError} from './guards.js';
 
 const REPORT_TTL_SECONDS = 24 * 60 * 60;
+const CONTEXT_TTL_SECONDS = 24 * 60 * 60;
+const CONTEXT_ID = /^ctx-\d{8}T\d{6}Z-[0-9a-f]{12}$/;
+
+/** A campaign context saved by set_context: the validated config plus an optional fixed seed. */
+export interface SavedContext {
+	contextId: string;
+	context: ContextConfig;
+	/** Present only when set_context was given a seed; fuzz_contract's own seed wins. */
+	seed?: number;
+}
+
+interface StoredContext {
+	owner: string;
+	createdAt: string;
+	saved: SavedContext;
+}
+
+/** Contexts live in KV for 24 h and, like reports, can only be read by the GitHub login that created them. */
+export async function saveContext(kv: KVNamespace, owner: string, saved: SavedContext): Promise<void> {
+	const value: StoredContext = {owner, createdAt: new Date().toISOString(), saved};
+	await kv.put(`ctx:${saved.contextId}`, JSON.stringify(value), {expirationTtl: CONTEXT_TTL_SECONDS});
+}
+
+export async function loadContext(kv: KVNamespace, owner: string, contextId: string): Promise<SavedContext> {
+	if (!CONTEXT_ID.test(contextId)) throw new ToolError('Invalid context_id format.');
+	const raw = await kv.get(`ctx:${contextId}`);
+	const stored = raw ? (JSON.parse(raw) as StoredContext) : null;
+	// Same answer for "missing", "expired" and "someone else's": do not reveal which.
+	if (!stored || stored.owner !== owner) {
+		throw new ToolError('Context not found. Contexts expire after 24 hours and are only visible to the user who created them.');
+	}
+
+	return stored.saved;
+}
+
+export function newContextId(now: Date = new Date()): string {
+	const stamp = now.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
+	return `ctx-${stamp}-${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
+}
 
 interface StoredReport<T> {
 	owner: string;

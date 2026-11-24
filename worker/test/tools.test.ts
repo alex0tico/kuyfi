@@ -3,22 +3,11 @@ import {rpc as SorobanRpc, StrKey} from '@stellar/stellar-sdk';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {simulationAllowance} from '../src/core/fuzz_runner.js';
 import {scanWasmBytes} from '../src/core/scanner.js';
+import {FakeKv} from './fake_kv.js';
 import {fuzzContract, getReport, listFunctions, reportCard, scanContractTool, type ToolContext} from '../src/tools.js';
 
 // Valid checksum, generated at runtime from 32 constant bytes; it points at nothing real.
 const FAKE_ID = StrKey.encodeContract(Buffer.alloc(32, 7));
-
-class FakeKv {
-	store = new Map<string, string>();
-	ttl = new Map<string, number | undefined>();
-	async get(key: string) {
-		return this.store.get(key) ?? null;
-	}
-	async put(key: string, value: string, options?: {expirationTtl?: number}) {
-		this.store.set(key, value);
-		this.ttl.set(key, options?.expirationTtl);
-	}
-}
 
 const wasm = new Uint8Array(readFileSync(new URL('./fixtures/broken_access_control.wasm', import.meta.url)));
 const makeCtx = (kv: FakeKv, login: string | null = 'alice'): ToolContext => ({
