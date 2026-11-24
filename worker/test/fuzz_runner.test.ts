@@ -1,0 +1,140 @@
+import {readFileSync} from 'node:fs';
+import {Address, Keypair, rpc as SorobanRpc, StrKey, type Transaction} from '@stellar/stellar-sdk';
+import {afterEach, describe, expect, it, vi} from 'vitest';
+import {parseContextConfig} from '../src/core/context_config.js';
+import {runFuzz} from '../src/core/fuzz_runner.js';
+import {isValidProvenance} from '../src/core/provenance.js';
+import {scanWasmBytes} from '../src/core/scanner.js';
+import {SeedError} from '../src/core/seed.js';
+
+// Valid checksum, generated from constant bytes; it points at nothing real.
+const FAKE_ID = StrKey.encodeContract(Buffer.alloc(32, 7));
+const wasm = new Uint8Array(readFileSync(new URL('./fixtures/broken_access_control.wasm', import.meta.url)));
+// Functions: get_value(), set_admin_value(admin: Address, value: i128), secure_set_admin_value(admin, value).
+const scan = () => scanWasmBytes(FAKE_ID, wasm);
+const REPORT_ID = 'kyf-20261124T000000Z-0123456789ab';
+const NOW = new Date('2026-11-24T00:00:00Z');
+
+/** Every simulation is answered with a storage error (an inconclusive finding) and recorded. */
+function recordSimulations() {
+	const calls: Array<{source: string; fn: string; args: string[]}> = [];
+	vi.spyOn(SorobanRpc.Server.prototype, 'simulateTransaction').mockImplementation((async (tx: Transaction) => {
+		const invoke = (tx.operations[0] as unknown as {func: {invokeContract(): {functionName(): Buffer; args(): Array<{toXDR(f: 'base64'): string}>}}}).func.invokeContract();
+		calls.push({source: tx.source, fn: invoke.functionName().toString(), args: invoke.args().map(a => a.toXDR('base64'))});
+		return {_parsed: true, id: '1', latestLedger: 1, error: 'HostError: Error(Storage, MissingValue)', events: []};
+	}) as never);
+	return calls;
+}
+
+const options = {maxVectors: 50, subrequestBudget: 1000};
+
+afterEach(() => vi.restoreAllMocks());
+
+describe('runFuzz seed', () => {
+	it('the same seed repeats the same source key, arguments and findings; the seed is recorded', async () => {
+		const run = async (seed: number) => {
+			const calls = recordSimulations();
+			const report = await runFuzz(await scan(), {...options, seed}, REPORT_ID, NOW);
+			vi.restoreAllMocks();
+			return {calls, report};
+		};
+
+		const a = await run(42);
+		const b = await run(42);
+		expect(a.calls.length).toBeGreaterThan(0);
+		expect(a.calls).toEqual(b.calls);
+		expect(a.report).toEqual(b.report);
+		expect(a.report.seed).toEqual({value: 42, generated: false});
+		expect(a.report.findings.length).toBeGreaterThan(0);
+	});
+
+	it('a different seed changes the generated test data', async () => {
+		const first = recordSimulations();
+		await runFuzz(await scan(), {...options, seed: 1}, REPORT_ID, NOW);
+		vi.restoreAllMocks();
+		const second = recordSimulations();
+		await runFuzz(await scan(), {...options, seed: 2}, REPORT_ID, NOW);
+		expect(first[0]!.source).not.toBe(second[0]!.source);
+		expect(first.map(c => c.args)).not.toEqual(second.map(c => c.args));
+	});
+
+	it('without a seed one is generated and recorded, and replaying it repeats the run', async () => {
+		const first = recordSimulations();
+		const report = await runFuzz(await scan(), options, REPORT_ID, NOW);
+		vi.restoreAllMocks();
+		expect(report.seed.generated).toBe(true);
+		expect(Number.isInteger(report.seed.value)).toBe(true);
+
+		const replay = recordSimulations();
+		await runFuzz(await scan(), {...options, seed: report.seed.value}, REPORT_ID, NOW);
+		expect(replay).toEqual(first);
+	});
+
+	it('an invalid seed is refused, never coerced', async () => {
+		recordSimulations();
+		for (const seed of [-1, 1.5, 2 ** 32, Number.NaN]) {
+			await expect(runFuzz(await scan(), {...options, seed}, REPORT_ID, NOW)).rejects.toBeInstanceOf(SeedError);
+		}
+	});
+});
+
+describe('runFuzz provenance', () => {
+	it('every finding carries one valid provenance entry per parameter, and the audit is 100%', async () => {
+		recordSimulations();
+		const s = await scan();
+		const report = await runFuzz(s, {...options, seed: 7}, REPORT_ID, NOW);
+		const paramCount = new Map(s.functions.map(f => [f.name, f.params.length]));
+		for (const f of report.findings) {
+			expect(f.inputs).toHaveLength(paramCount.get(f.functionName)!);
+			expect(f.inputs.every(i => isValidProvenance(i))).toBe(true);
+			expect(f.inputs.every(i => i.seeded || i.source !== 'test_data' || i.rule.startsWith('self_call'))).toBe(true);
+		}
+
+		expect(report.provenance.percent).toBe(100);
+		expect(report.provenance.missing).toEqual([]);
+		expect(report.provenance.vectorsExecuted).toBe(report.execution.vectorsExecuted);
+	});
+
+	it('vectors refused by the simulation limit stay in the provenance population', async () => {
+		recordSimulations();
+		const report = await runFuzz(await scan(), {maxVectors: 3, subrequestBudget: 1000, seed: 7}, REPORT_ID, NOW);
+		expect(report.provenance.vectorsExecuted).toBe(3);
+		expect(report.provenance.vectorsRefusedByBudget).toBe(report.execution.vectorsNotRun);
+		expect(report.provenance.vectorsRefusedByBudget).toBeGreaterThan(0);
+		expect(report.provenance.percent).toBe(100);
+	});
+});
+
+describe('runFuzz context', () => {
+	const ADMIN = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 9)).publicKey();
+	const context = parseContextConfig({
+		version: 1,
+		roles: {admin: ADMIN},
+		knownValues: {value: {type: 'i128', value: '1000'}, typo: {type: 'u32', value: 1}},
+	});
+
+	it('a matching role replaces the generated Address and is reported as configured_context per finding', async () => {
+		const calls = recordSimulations();
+		const report = await runFuzz(await scan(), {...options, seed: 7, context}, REPORT_ID, NOW);
+		const adminArg = new Address(ADMIN).toScVal().toXDR('base64');
+		// The baseline call (every argument neutral) uses the configured admin.
+		expect(calls.some(c => c.fn === 'set_admin_value' && c.args[0] === adminArg)).toBe(true);
+
+		const withAdmin = report.findings.filter(f => f.inputs.some(i => i.configKey === 'roles.admin'));
+		expect(withAdmin.length).toBeGreaterThan(0);
+		for (const f of withAdmin) {
+			const admin = f.inputs.find(i => i.param === 'admin')!;
+			expect(admin).toMatchObject({source: 'configured_context', rule: 'baseline:context', configKey: 'roles.admin'});
+		}
+
+		expect(report.context).toEqual({keysUsed: ['knownValues.value', 'roles.admin'], keysUnused: ['knownValues.typo']});
+		expect(report.provenance.percent).toBe(100);
+	});
+
+	it('without a context the report has no context block (unchanged shape)', async () => {
+		recordSimulations();
+		const report = await runFuzz(await scan(), {...options, seed: 7}, REPORT_ID, NOW);
+		expect('context' in report).toBe(false);
+		expect(report.findings.every(f => f.inputs.every(i => i.source !== 'configured_context'))).toBe(true);
+	});
+});
