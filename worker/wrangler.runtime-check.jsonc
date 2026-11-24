@@ -8,6 +8,13 @@
     { "type": "Data", "globs": ["**/*.ttf"], "fallthrough": true },
     { "type": "Text", "globs": ["**/kuyfi-logo.svg"], "fallthrough": true }
   ],
-  "kv_namespaces": [{ "binding": "E2E_KV", "id": "local-only-throwaway" }],
+  "kv_namespaces": [
+    { "binding": "E2E_KV", "id": "local-only-throwaway" },
+    // FuzzJob stores reports through OAUTH_KV, as in production; locally it is the same throwaway store.
+    { "binding": "OAUTH_KV", "id": "local-only-throwaway" }
+  ],
+  // The real async job object, run by workerd locally (wrangler dev); never deployed.
+  "durable_objects": { "bindings": [{ "name": "FUZZ_JOBS", "class_name": "FuzzJob" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["FuzzJob"] }],
   "dev": { "port": 8799 }
 }
