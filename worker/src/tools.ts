@@ -6,7 +6,7 @@ import {assertTestnet, parseContractId, parseMaxVectors, parseMode, parseSeed, t
 import {buildScanReport, toPublicFunction} from './core/public_scan.js';
 import {scanContract, ScanError} from './core/scanner.js';
 import type {ScanResult} from './core/scanner.js';
-import {newJobId} from './core/jobs.js';
+import {isJobId, MAX_JOB_ATTEMPTS, newJobId} from './core/jobs.js';
 import type {AttemptOutcome, JobRecord, JobRunner, JobSpec} from './core/jobs.js';
 import {buildCardModel, buildCardSvg, cardText} from './core/report_card.js';
 import {consumeQuota, loadContext, loadReport, newContextId, newReportId, saveContext, saveReport} from './core/storage.js';
@@ -298,6 +298,56 @@ export function fuzzContract(
 
 		const report = await fuzzAndSave(ctx, login, spec);
 		return ok({report_id: report.reportId, expires_in: '24h', ...usage, ...report});
+	});
+}
+
+/** What get_status shows: the job's own fields plus a hint for the next step; never the owner. */
+function publicJob(record: JobRecord) {
+	const {spec} = record;
+	const base = {
+		job_id: spec.jobId,
+		status: record.status,
+		contract_id: spec.contractId,
+		max_vectors: spec.maxVectors,
+		...(spec.contextId ? {context_id: spec.contextId} : {}),
+		seed: spec.seed ?? null,
+		attempts: record.attempts,
+		max_attempts: MAX_JOB_ATTEMPTS,
+		created_at: record.createdAt,
+		updated_at: record.updatedAt,
+	};
+	switch (record.status) {
+		case 'queued':
+			return record.attempts === 0
+				? {...base, next: 'Waiting to start. Check again in a few seconds.'}
+				: {
+						...base,
+						last_error: record.lastError,
+						next: `Attempt ${record.attempts} failed; attempt ${record.attempts + 1} of ${MAX_JOB_ATTEMPTS} is scheduled. Check again in a few seconds.`,
+					};
+		case 'running':
+			return {...base, next: 'Running. Check again in a few seconds.'};
+		case 'done':
+			return {...base, report_id: record.reportId, next: 'Call get_report (or report_card) with report_id. The report expires 24 hours after it was created.'};
+		case 'failed':
+			return {...base, error: record.error, next: 'Nothing more will run for this job. If the cause is in the request, fix it; otherwise queue a new run later.'};
+	}
+}
+
+/** Status of one of the caller's asynchronous jobs. */
+export function getStatus(ctx: ToolContext, args: {job_id: string}): Promise<ToolResult> {
+	return guarded(async () => {
+		const login = requireLogin(ctx);
+		// Checked before any Durable Object is addressed.
+		if (!isJobId(args.job_id)) throw new ToolError('Invalid job_id format.');
+		if (!ctx.jobs) throw new ToolError('Asynchronous runs are not available on this server.');
+		const record = await ctx.jobs.status(args.job_id);
+		// Same answer for "missing", "expired" and "someone else's": do not reveal which.
+		if (!record || record.spec.owner !== login) {
+			throw new ToolError('Job not found. Jobs are kept for 24 hours after they finish and are only visible to the user who created them.');
+		}
+
+		return ok(publicJob(record));
 	});
 }
 

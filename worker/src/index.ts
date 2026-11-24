@@ -5,8 +5,8 @@ import { createMcpHandler, getMcpAuthContext } from "agents/mcp/server";
 import { z } from "zod";
 import { GitHubHandler } from "./github-handler";
 import { durableJobRunner } from "./job_object";
-import { contractId, fuzzContractInput, network, setContextInput } from "./schemas";
-import { fuzzContract, getReport, listFunctions, reportCard, scanContractTool, parseSubrequestBudget, setContext, type ToolContext } from "./tools";
+import { contractId, fuzzContractInput, getStatusInput, network, setContextInput } from "./schemas";
+import { fuzzContract, getReport, getStatus, listFunctions, reportCard, scanContractTool, parseSubrequestBudget, setContext, type ToolContext } from "./tools";
 
 export { FuzzJob } from "./job_object";
 import type { Props } from "./utils";
@@ -79,6 +79,16 @@ function createServer(): McpServer {
 			inputSchema: fuzzContractInput,
 		},
 		(args) => fuzzContract(ctx, args),
+	);
+
+	server.registerTool(
+		"get_status",
+		{
+			description:
+				'Status of a job you queued with fuzz_contract async=true: queued, running, done (with report_id for get_report) or failed (with the reason). Transient failures are retried automatically, up to 3 attempts. Private to you; kept 24 hours after the job ends.',
+			inputSchema: getStatusInput,
+		},
+		(args) => getStatus(ctx, args),
 	);
 
 	return server;
