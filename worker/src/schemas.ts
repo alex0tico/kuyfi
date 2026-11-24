@@ -49,4 +49,8 @@ export const fuzzContractInput = z.strictObject({
 	seed: seedInput.describe(
 		`Integer 0-${MAX_SEED} that drives every generated test datum. Overrides the seed fixed in the context. Absent: the context's seed, else a generated one; either way it is recorded in the report.`,
 	),
+	async: z
+		.boolean()
+		.optional()
+		.describe("true: queue the run and return a job_id at once (follow it with get_status). Default false: run now and return the report."),
 });

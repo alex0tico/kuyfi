@@ -4,19 +4,23 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { createMcpHandler, getMcpAuthContext } from "agents/mcp/server";
 import { z } from "zod";
 import { GitHubHandler } from "./github-handler";
+import { durableJobRunner } from "./job_object";
 import { contractId, fuzzContractInput, network, setContextInput } from "./schemas";
-import { fuzzContract, getReport, listFunctions, reportCard, scanContractTool, setContext, type ToolContext } from "./tools";
+import { fuzzContract, getReport, listFunctions, reportCard, scanContractTool, parseSubrequestBudget, setContext, type ToolContext } from "./tools";
+
+export { FuzzJob } from "./job_object";
 import type { Props } from "./utils";
 
 
 function createServer(): McpServer {
 	const server = new McpServer({ name: "Kuyfi MCP", version: "0.0.1" });
 	const props = getMcpAuthContext()?.props as Props | undefined;
-	const budget = Number((env as { SUBREQUEST_BUDGET?: string }).SUBREQUEST_BUDGET);
+	const budget = parseSubrequestBudget((env as { SUBREQUEST_BUDGET?: string }).SUBREQUEST_BUDGET);
 	const ctx: ToolContext = {
 		kv: env.OAUTH_KV,
 		login: props?.login,
-		...(Number.isInteger(budget) && budget > 0 ? { subrequestBudget: budget } : {}),
+		jobs: durableJobRunner(env.FUZZ_JOBS),
+		...(budget === undefined ? {} : { subrequestBudget: budget }),
 	};
 
 	server.registerTool(
@@ -71,7 +75,7 @@ function createServer(): McpServer {
 		"fuzz_contract",
 		{
 			description:
-				'Run generated attack vectors against a Soroban contract on Testnet in SIMULATION only (nothing is signed or sent). Results are findings, inconclusive results and "not evaluated" vectors; zero findings is not a security guarantee. Optional context_id (from set_context) supplies roles and known values; every finding lists the provenance of each input, and the report records the seed so the run can be repeated. Limited to 20 runs per hour per user.',
+				'Run generated attack vectors against a Soroban contract on Testnet in SIMULATION only (nothing is signed or sent). Results are findings, inconclusive results and "not evaluated" vectors; zero findings is not a security guarantee. Optional context_id (from set_context) supplies roles and known values; every finding lists the provenance of each input, and the report records the seed so the run can be repeated. With async=true it returns a job_id at once; follow it with get_status. Limited to 20 runs per hour per user (an async run counts when it is queued).',
 			inputSchema: fuzzContractInput,
 		},
 		(args) => fuzzContract(ctx, args),

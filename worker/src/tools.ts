@@ -1,10 +1,13 @@
 import {rpc as SorobanRpc} from '@stellar/stellar-sdk';
 import {ContextConfigError, parseContextConfig} from './core/context_config.js';
+import type {ContextConfig} from './core/context_config.js';
 import {runFuzz, SCAN_SUBREQUESTS} from './core/fuzz_runner.js';
 import {assertTestnet, parseContractId, parseMaxVectors, parseMode, parseSeed, testnetRpcUrl, ToolError} from './core/guards.js';
 import {buildScanReport, toPublicFunction} from './core/public_scan.js';
 import {scanContract, ScanError} from './core/scanner.js';
 import type {ScanResult} from './core/scanner.js';
+import {newJobId} from './core/jobs.js';
+import type {AttemptOutcome, JobRecord, JobRunner, JobSpec} from './core/jobs.js';
 import {buildCardModel, buildCardSvg, cardText} from './core/report_card.js';
 import {consumeQuota, loadContext, loadReport, newContextId, newReportId, saveContext, saveReport} from './core/storage.js';
 
@@ -26,6 +29,17 @@ export interface ToolContext {
 	logoSvg?: string;
 	/** Injectable for tests; production uses the Testnet RPC. */
 	scan?: (contractId: string) => Promise<ScanResult>;
+	/** Asynchronous runs (fuzz_contract async=true, get_status). Durable Objects in production, in memory in tests. */
+	jobs?: JobRunner;
+}
+
+/** What a fuzz run needs besides its arguments: shared by the tool call and by a job's alarm. */
+export type FuzzDeps = Pick<ToolContext, 'kv' | 'scan' | 'subrequestBudget'>;
+
+/** SUBREQUEST_BUDGET var -> budget, or undefined to use the default. */
+export function parseSubrequestBudget(raw: string | undefined): number | undefined {
+	const budget = Number(raw);
+	return Number.isInteger(budget) && budget > 0 ? budget : undefined;
 }
 
 export interface ToolResult {
@@ -42,7 +56,7 @@ function requireLogin(ctx: ToolContext): string {
 	return ctx.login;
 }
 
-async function doScan(ctx: ToolContext, contractId: string): Promise<ScanResult> {
+async function doScan(ctx: FuzzDeps, contractId: string): Promise<ScanResult> {
 	if (ctx.scan) return ctx.scan(contractId);
 	return scanContract(contractId, new SorobanRpc.Server(testnetRpcUrl(), {allowHttp: false}));
 }
@@ -178,9 +192,77 @@ export function setContext(ctx: ToolContext, args: {context: unknown; seed?: num
 	});
 }
 
+interface FuzzSpec {
+	contractId: string;
+	maxVectors: number;
+	seed?: number;
+	context?: ContextConfig;
+	contextId?: string;
+	jobId?: string;
+}
+
+/** Scan + simulate + store: the same code for a direct call and for a job. */
+async function fuzzAndSave(deps: FuzzDeps, owner: string, spec: FuzzSpec) {
+	const scan = await doScan(deps, spec.contractId);
+	const fuzz = await runFuzz(
+		scan,
+		{
+			maxVectors: spec.maxVectors,
+			subrequestBudget: deps.subrequestBudget ?? DEFAULT_SUBREQUEST_BUDGET,
+			...(spec.seed === undefined ? {} : {seed: spec.seed}),
+			...(spec.context ? {context: spec.context} : {}),
+		},
+		newReportId(),
+	);
+	// The stored report names its context and job, so get_report shows what drove the run.
+	const report = {...fuzz, ...(spec.contextId ? {contextId: spec.contextId} : {}), ...(spec.jobId ? {jobId: spec.jobId} : {})};
+	await saveReport(deps.kv, owner, report);
+	return report;
+}
+
+/**
+ * One attempt of a job, run from its Durable Object alarm. Errors that will
+ * not change on retry (no such contract, unreadable spec, invalid input) are
+ * permanent; RPC and other failures are transient and retried by the job.
+ */
+export async function executeFuzzJob(deps: FuzzDeps, spec: JobSpec): Promise<AttemptOutcome> {
+	try {
+		const report = await fuzzAndSave(deps, spec.owner, spec);
+		return {ok: true, reportId: report.reportId};
+	} catch (error) {
+		if (error instanceof ToolError) return {ok: false, retryable: false, message: error.message};
+		if (error instanceof ScanError) {
+			const permanent = error.code === 'CONTRACT_NOT_FOUND' || error.code === 'XDR_ALIGN_FAILURE';
+			return {ok: false, retryable: !permanent, message: describeScanError(error)};
+		}
+
+		console.error('job attempt failure', error instanceof Error ? error.name : 'unknown');
+		return {ok: false, retryable: true, message: 'Unexpected error while running the job.'};
+	}
+}
+
+/** Calls to a job's start before giving up (the first request to a new Durable Object can fail). */
+export const ENQUEUE_ATTEMPTS = 3;
+
+async function startJob(jobs: JobRunner, spec: JobSpec): Promise<JobRecord> {
+	let last: unknown;
+	for (let i = 0; i < ENQUEUE_ATTEMPTS; i++) {
+		try {
+			return await jobs.start(spec);
+		} catch (error) {
+			last = error;
+		}
+	}
+
+	console.error('job enqueue failed', last instanceof Error ? last.name : 'unknown');
+	throw new ToolError(
+		`Could not queue the job: the job service did not answer after ${ENQUEUE_ATTEMPTS} attempts. Nothing was run, but this call counted toward your hourly fuzz limit. Try again in a moment.`,
+	);
+}
+
 export function fuzzContract(
 	ctx: ToolContext,
-	args: {contract_id: string; mode?: string; max_vectors?: number; network?: string; context_id?: string; seed?: number},
+	args: {contract_id: string; mode?: string; max_vectors?: number; network?: string; context_id?: string; seed?: number; async?: boolean},
 ): Promise<ToolResult> {
 	return guarded(async () => {
 		const login = requireLogin(ctx);
@@ -189,32 +271,33 @@ export function fuzzContract(
 		const contractId = parseContractId(args.contract_id);
 		const maxVectors = parseMaxVectors(args.max_vectors);
 		const seedArg = parseSeed(args.seed);
+		if (args.async && !ctx.jobs) throw new ToolError('Asynchronous runs are not available on this server. Call fuzz_contract without async.');
 		// Before the quota: a wrong, expired or foreign context_id costs no run.
 		const saved = args.context_id === undefined ? undefined : await loadContext(ctx.kv, login, args.context_id);
 		const quota = await consumeQuota(ctx.kv, login, 'fuzz', FUZZ_PER_HOUR);
-		const scan = await doScan(ctx, contractId);
 		// The call's seed wins over the one fixed in the context; neither: runFuzz generates one.
 		const seed = seedArg ?? saved?.seed;
-		const fuzz = await runFuzz(
-			scan,
-			{
-				maxVectors,
-				subrequestBudget: ctx.subrequestBudget ?? DEFAULT_SUBREQUEST_BUDGET,
-				...(seed === undefined ? {} : {seed}),
-				...(saved ? {context: saved.context} : {}),
-			},
-			newReportId(),
-		);
-		// The stored report names its context, so get_report shows what drove the run.
-		const report = saved ? {...fuzz, contextId: saved.contextId} : fuzz;
-		await saveReport(ctx.kv, login, report);
-		return ok({
-			report_id: report.reportId,
-			expires_in: '24h',
-			fuzz_calls_this_hour: `${quota.used}/${quota.limit}`,
-			...(saved ? {context_id: saved.contextId} : {}),
-			...report,
-		});
+		const spec: FuzzSpec = {
+			contractId,
+			maxVectors,
+			...(seed === undefined ? {} : {seed}),
+			...(saved ? {context: saved.context, contextId: saved.contextId} : {}),
+		};
+		const usage = {fuzz_calls_this_hour: `${quota.used}/${quota.limit}`, ...(saved ? {context_id: saved.contextId} : {})};
+
+		if (args.async) {
+			// The quota is used here, once: retries of the job never use it again.
+			const job = await startJob(ctx.jobs!, {...spec, jobId: newJobId(), owner: login});
+			return ok({
+				job_id: job.spec.jobId,
+				status: job.status,
+				...usage,
+				note: 'Queued. Call get_status with this job_id; when the status is "done" it returns the report_id for get_report.',
+			});
+		}
+
+		const report = await fuzzAndSave(ctx, login, spec);
+		return ok({report_id: report.reportId, expires_in: '24h', ...usage, ...report});
 	});
 }
 

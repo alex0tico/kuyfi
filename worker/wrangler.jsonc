@@ -16,6 +16,11 @@
       "id": "0421750eee534971bd39339a45c641c7"
     }
   ],
+  // Asynchronous fuzz jobs: one SQLite-backed Durable Object per job_id (src/job_object.ts).
+  "durable_objects": {
+    "bindings": [{ "name": "FUZZ_JOBS", "class_name": "FuzzJob" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["FuzzJob"] }],
   "assets": {
     "directory": "./public",
     // These paths must reach the Worker (OAuth provider + MCP), never the static assets.
