@@ -10,3 +10,10 @@ test-fixtures
 # Auto-generated Soroban CLI bindings (see ARCHITECTURE.md) — not hand-authored,
 # regenerating it would not preserve manual formatting anyway.
 src/kuyfi_client
+
+# Separate packages with their own formatting and lint setup.
+worker
+docs-site
+
+# Local tool state, not part of the project.
+.impeccable

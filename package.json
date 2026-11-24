@@ -82,7 +82,10 @@
 				"source/": "dist/"
 			},
 			"compile": false
-		}
+		},
+		"files": [
+			"source/**/*.test.ts"
+		]
 	},
 	"xo": {
 		"extends": "xo-react",
@@ -145,7 +148,12 @@
 			"logical-assignment-operators": "off",
 			"@typescript-eslint/member-ordering": "off",
 			"prefer-const": "off"
-		}
+		},
+		"ignores": [
+			"docs-site/**",
+			"worker/**",
+			"test-fixtures/**"
+		]
 	},
 	"prettier": "@vdemedes/prettier-config"
 }
