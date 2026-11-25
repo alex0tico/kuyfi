@@ -95,6 +95,24 @@ describe('runFuzz provenance', () => {
 		expect(report.provenance.vectorsExecuted).toBe(report.execution.vectorsExecuted);
 	});
 
+	it('each parameter appears exactly once in a finding\'s inputs, in parameter order (with and without context)', async () => {
+		const ADMIN = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 9)).publicKey();
+		const context = parseContextConfig({version: 1, roles: {admin: ADMIN}, knownValues: {value: {type: 'i128', value: '1000'}}});
+		for (const extra of [{}, {context}]) {
+			recordSimulations(); // storage error on every simulation: every executed vector becomes a finding
+			const s = await scan();
+			const report = await runFuzz(s, {...options, seed: 7, ...extra}, REPORT_ID, NOW);
+			vi.restoreAllMocks();
+			const paramNames = new Map(s.functions.map(f => [f.name, f.params.map(p => p.name)]));
+			expect(report.findings.length).toBe(report.execution.vectorsExecuted);
+			for (const f of report.findings) {
+				const names = f.inputs.map(i => i.param);
+				expect(new Set(names).size, `${f.functionName}::${f.vectorName} repeats a parameter: ${names.join(', ')}`).toBe(names.length);
+				expect(names, `${f.functionName}::${f.vectorName}`).toEqual(paramNames.get(f.functionName));
+			}
+		}
+	});
+
 	it('vectors refused by the simulation limit stay in the provenance population', async () => {
 		recordSimulations();
 		const report = await runFuzz(await scan(), {maxVectors: 3, subrequestBudget: 1000, seed: 7}, REPORT_ID, NOW);
