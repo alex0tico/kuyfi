@@ -1,0 +1,11 @@
+# Rust's output directory
+target
+
+# Local settings / identities — never track keys or credentials
+.soroban
+.stellar
+
+# Auto-generated ledger snapshots from `cargo test` (soroban-sdk testutils)
+test_snapshots/
+
+# Cargo.lock IS tracked: the deployed wasm must be rebuildable byte for byte.
