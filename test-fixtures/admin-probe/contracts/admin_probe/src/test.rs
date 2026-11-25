@@ -3,6 +3,7 @@ extern crate std;
 
 use super::{AdminProbe, AdminProbeClient, DataKey, Error, FeeWithdrawn, INITIAL_FEES};
 use soroban_sdk::testutils::{Address as _, AuthorizedFunction, AuthorizedInvocation, Events as _};
+use soroban_sdk::xdr::{ScErrorCode, ScErrorType};
 use soroban_sdk::{symbol_short, Address, Env, Event, IntoVal};
 
 fn setup() -> (Env, Address, AdminProbeClient<'static>) {
@@ -139,4 +140,37 @@ fn withdraw_fee_before_initialize_is_not_initialized() {
     let (env, _id, client) = setup();
     let to = Address::generate(&env);
     assert_eq!(client.try_withdraw_fee(&to, &1), Err(Ok(Error::NotInitialized)));
+}
+
+// ---- compute (INTENTIONAL unchecked-arithmetic bugs) ----
+
+/// How a contract PANIC surfaces in native tests: a host error, not a typed
+/// contract error (those are Error(Contract, #n)). On-chain the same trap is
+/// Error(WasmVm, InvalidAction).
+fn panic_error() -> soroban_sdk::Error {
+    soroban_sdk::Error::from_type_and_code(ScErrorType::Context, ScErrorCode::InvalidAction)
+}
+
+#[test]
+fn compute_returns_x_for_small_nonzero_inputs_and_needs_no_auth() {
+    let (env, _id, client) = setup();
+    assert_eq!(client.compute(&6, &7), 6);
+    assert_eq!(client.compute(&0, &5), 0);
+    assert!(env.auths().is_empty());
+}
+
+#[test]
+fn bug_compute_traps_on_multiplication_overflow() {
+    let (_env, _id, client) = setup();
+    // u32::MAX * 2 overflows: the contract panics instead of returning an error.
+    assert_eq!(client.try_compute(&u32::MAX, &2), Err(Ok(panic_error())));
+    // Just below the limit still works: 65_535 * 65_537 = u32::MAX.
+    assert_eq!(client.compute(&65_535, &65_537), 65_535);
+}
+
+#[test]
+fn bug_compute_traps_on_division_by_zero() {
+    let (_env, _id, client) = setup();
+    // y = 0 is not validated: x * 0 = 0, then 0 / 0 panics.
+    assert_eq!(client.try_compute(&5, &0), Err(Ok(panic_error())));
 }

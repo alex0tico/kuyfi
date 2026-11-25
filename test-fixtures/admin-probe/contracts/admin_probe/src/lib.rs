@@ -130,6 +130,27 @@ impl AdminProbe {
         FeeWithdrawn { to, amount }.publish(&env);
         Ok(())
     }
+
+    /// Public arithmetic helper: returns `(x * y) / y`.
+    ///
+    /// ┌──────────────────────────────────────────────────────────────────┐
+    /// │ INTENTIONAL BUGS (unchecked arithmetic), detectable by a plain   │
+    /// │ simulation, kept on purpose for Kuyfi to find:                   │
+    /// │  1. `x * y` uses no `checked_mul`: with large inputs (e.g.       │
+    /// │     x = u32::MAX, y = 2) it overflows. The release profile has   │
+    /// │     `overflow-checks = true`, so the contract traps (panics)     │
+    /// │     instead of returning a typed error.                          │
+    /// │  2. It divides by `y` without validating `y != 0`: y = 0 traps   │
+    /// │     with a division by zero.                                     │
+    /// │ The fix would be to return a contract error instead of trapping: │
+    /// │     let product = x.checked_mul(y).ok_or(Error::Overflow)?;      │
+    /// │     product.checked_div(y).ok_or(Error::DivisionByZero)          │
+    /// └──────────────────────────────────────────────────────────────────┘
+    pub fn compute(_env: Env, x: u32, y: u32) -> u32 {
+        // INTENTIONALLY UNCHECKED: no checked_mul, no y == 0 guard.
+        let product = x * y;
+        product / y
+    }
 }
 
 #[cfg(test)]
