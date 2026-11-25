@@ -7,6 +7,9 @@ import { GitHubHandler } from "./github-handler";
 import { fuzzContract, getReport, listFunctions, reportCard, scanContractTool, type ToolContext } from "./tools";
 import type { Props } from "./utils";
 
+// Kept only because migration v1 created this class in production (see job_object.ts).
+export { FuzzJob } from "./job_object";
+
 const contractId = z.string().describe("Soroban contract address on Testnet (56 characters, starts with C).");
 const network = z.string().optional().describe('Only "testnet" is supported; any other value is rejected.');
 

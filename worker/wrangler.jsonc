@@ -16,6 +16,12 @@
       "id": "0421750eee534971bd39339a45c641c7"
     }
   ],
+  // ROLLBACK BUILD: same Durable Object binding and migration as the async-jobs
+  // release, so this deploy does not change the class lifecycle. Unused here.
+  "durable_objects": {
+    "bindings": [{ "name": "FUZZ_JOBS", "class_name": "FuzzJob" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["FuzzJob"] }],
   "assets": {
     "directory": "./public",
     // These paths must reach the Worker (OAuth provider + MCP), never the static assets.
