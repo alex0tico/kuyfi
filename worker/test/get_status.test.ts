@@ -4,7 +4,7 @@ import {InMemoryTransport, McpServer} from '@modelcontextprotocol/server';
 import {rpc as SorobanRpc, StrKey} from '@stellar/stellar-sdk';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {JOB_TTL_MS, MAX_JOB_ATTEMPTS, newJobId} from '../src/core/jobs.js';
-import {ScanError, scanWasmBytes} from '../src/core/scanner.js';
+import {contractNotFound, ScanError, scanWasmBytes} from '../src/core/scanner.js';
 import {getStatusInput} from '../src/schemas.js';
 import {executeFuzzJob, fuzzContract, getReport, getStatus, type ToolContext} from '../src/tools.js';
 import {asKv, FakeKv} from './fake_kv.js';
@@ -69,11 +69,11 @@ describe('get_status', () => {
 	});
 
 	it('reports failed with a clear reason: at once for a permanent error, after the last attempt for a transient one', async () => {
-		const missing = setup(async () => Promise.reject(new ScanError('CONTRACT_NOT_FOUND', 'x')));
+		const missing = setup(async () => Promise.reject(contractNotFound(FAKE_ID)));
 		const a = await missing.queue();
 		await missing.runner.runDueAlarms();
 		const failedNow = json(await missing.status(a));
-		expect(failedNow).toMatchObject({status: 'failed', attempts: 1, error: 'Contract not found on Testnet (no deployed wasm for that contract_id).'});
+		expect(failedNow).toMatchObject({status: 'failed', attempts: 1, error: `Contract not found on Testnet: ${FAKE_ID}`});
 		expect(failedNow.report_id).toBeUndefined();
 		expect(failedNow.next).toMatch(/Nothing more will run/);
 

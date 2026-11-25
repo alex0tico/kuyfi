@@ -4,7 +4,7 @@ import {InMemoryTransport, McpServer} from '@modelcontextprotocol/server';
 import {rpc as SorobanRpc, StrKey} from '@stellar/stellar-sdk';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {newJobId, type JobSpec} from '../src/core/jobs.js';
-import {ScanError, scanWasmBytes} from '../src/core/scanner.js';
+import {contractNotFound, ScanError, scanWasmBytes} from '../src/core/scanner.js';
 import {fuzzContractInput} from '../src/schemas.js';
 import {ENQUEUE_ATTEMPTS, executeFuzzJob, fuzzContract, getReport, setContext, type ToolContext} from '../src/tools.js';
 import {asKv, FakeKv} from './fake_kv.js';
@@ -146,7 +146,7 @@ describe('executeFuzzJob error classes', () => {
 	const run = (error: Error) => executeFuzzJob({kv: asKv(new FakeKv()), scan: async () => Promise.reject(error)}, spec);
 
 	it('contract not found and an unreadable spec are permanent', async () => {
-		expect(await run(new ScanError('CONTRACT_NOT_FOUND', 'x'))).toEqual({ok: false, retryable: false, message: 'Contract not found on Testnet (no deployed wasm for that contract_id).'});
+		expect(await run(contractNotFound(FAKE_ID))).toEqual({ok: false, retryable: false, message: `Contract not found on Testnet: ${FAKE_ID}`});
 		expect(await run(new ScanError('XDR_ALIGN_FAILURE', 'x'))).toMatchObject({ok: false, retryable: false});
 	});
 

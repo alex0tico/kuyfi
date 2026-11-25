@@ -64,7 +64,8 @@ async function doScan(ctx: FuzzDeps, contractId: string): Promise<ScanResult> {
 function describeScanError(error: ScanError): string {
 	switch (error.code) {
 		case 'CONTRACT_NOT_FOUND':
-			return 'Contract not found on Testnet (no deployed wasm for that contract_id).';
+			// The scanner's message is already the user text: "Contract not found on Testnet: <contract_id>".
+			return error.message;
 		case 'XDR_ALIGN_FAILURE':
 			return 'The contract wasm has no readable contract spec (contractspecv0 section missing or malformed).';
 		case 'RPC_UNAVAILABLE':

@@ -153,6 +153,44 @@ export function scanWasmBytes(
 	};
 }
 
+/** The one CONTRACT_NOT_FOUND error: its message is the text shown to users. */
+export function contractNotFound(contractId: string): ScanError {
+	return new ScanError('CONTRACT_NOT_FOUND', `Contract not found on Testnet: ${contractId}`);
+}
+
+const MAX_REJECTION_TEXT = 200;
+const GENERIC_RPC_FAILURE = 'Soroban RPC query failed.';
+
+/**
+ * Readable text for anything a promise can reject with. The Stellar SDK
+ * rejects RPC errors with plain `{code, message}` objects, not Errors, so
+ * String(error) would give "[object Object]": this never does.
+ */
+export function rejectionMessage(error: unknown): string {
+	if (error instanceof Error) return error.message;
+	if (typeof error === 'string') return error;
+	if (typeof error === 'object' && error !== null) {
+		const {message} = error as {message?: unknown};
+		if (typeof message === 'string' && message !== '') return message;
+		let json: string | undefined;
+		try {
+			json = JSON.stringify(error);
+		} catch {
+			// Circular or otherwise unserializable.
+		}
+
+		return json && json !== '{}' ? json.slice(0, MAX_REJECTION_TEXT) : GENERIC_RPC_FAILURE;
+	}
+
+	return String(error);
+}
+
+/** The SDK's answer for a contract id with no instance on the network: `{code: 404, message: "Could not obtain contract hash from server"}`. */
+function isContractNotFoundRejection(error: unknown, message: string): boolean {
+	const code = typeof error === 'object' && error !== null ? (error as {code?: unknown}).code : undefined;
+	return code === 404 || /could not obtain contract hash/i.test(message);
+}
+
 /**
  * Fetches deployed WASM for a Soroban contract, extracts its contractspecv0
  * section, and returns the parsed attack surface. The single reusable
@@ -171,14 +209,16 @@ export async function scanContract(
 		const wasmBytecode = await server.getContractWasmByContractId(contractId);
 
 		if (!wasmBytecode || wasmBytecode.length === 0) {
-			throw new ScanError('CONTRACT_NOT_FOUND', 'CONTRACT_NOT_FOUND');
+			throw contractNotFound(contractId);
 		}
 
 		return scanWasmBytes(contractId, wasmBytecode);
 	} catch (error) {
 		if (error instanceof ScanError) throw error;
 
-		const msg = error instanceof Error ? error.message : String(error);
+		const msg = rejectionMessage(error);
+		if (isContractNotFoundRejection(error, msg)) throw contractNotFound(contractId);
+
 		const rawMessage = msg.toLowerCase();
 
 		if (rawMessage.includes('fetch') || rawMessage.includes('network')) {
@@ -190,9 +230,9 @@ export async function scanContract(
 			rawMessage.includes('not found') ||
 			rawMessage.includes('null')
 		) {
-			throw new ScanError('CONTRACT_NOT_FOUND', msg);
+			throw contractNotFound(contractId);
 		}
 
-		throw new ScanError('UNKNOWN', msg || 'Soroban RPC query failed.');
+		throw new ScanError('UNKNOWN', msg || GENERIC_RPC_FAILURE);
 	}
 }
