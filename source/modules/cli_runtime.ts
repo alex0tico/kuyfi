@@ -228,11 +228,15 @@ export async function runHeadlessAudit(
 
 	if (options.writeJson) {
 		try {
-			const {path} = await writeSecurityReportJson(securityReport, {
+			const {path, sha256} = await writeSecurityReportJson(securityReport, {
 				writeFile: options.writeFile,
 			});
 			reportFilePath = path;
-			outputLines.push(`JSON report written to: ${path}`);
+			outputLines.push(
+				sha256
+					? `JSON report written to: ${path} (sha256: ${sha256})`
+					: `JSON report written to: ${path}`,
+			);
 		} catch (writeError) {
 			return {
 				exitCode: 1,
