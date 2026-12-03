@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import test from 'ava';
 import {
 	exportSecurityReport,
@@ -319,6 +320,23 @@ test('CASE I — a zero-findings report exports normally (JSON and PDF both allo
 });
 
 // --- Defaults: exportSecurityReport falls back to the real write helpers ---
+
+test('writeSecurityReportJson returns the SHA-256 of the exact bytes it wrote', async t => {
+	const report = buildFixtureReport();
+	let written = '';
+	const result = await writeSecurityReportJson(report, {
+		async writeFile(_path, data) {
+			written = String(data);
+		},
+	});
+
+	t.is(result.path, defaultReportFileName(report.reportId));
+	t.regex(result.sha256 ?? '', /^[\da-f]{64}$/);
+	t.is(
+		result.sha256,
+		createHash('sha256').update(written, 'utf8').digest('hex'),
+	);
+});
 
 test('exportSecurityReport with no injected deps uses the real writeSecurityReportJson/writeSecurityReportPdf (type-level default check)', t => {
 	// Purely a compile-time/shape check: calling with no options must be

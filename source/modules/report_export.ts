@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import {writeFile as fsWriteFile} from 'node:fs/promises';
 import {serializeSecurityReport} from './security_report.js';
 import type {SecurityReport} from './security_report.js';
@@ -12,6 +13,12 @@ import {renderSecurityReportPdf} from './pdf_report.js';
 
 export interface WriteReportResult {
 	path: string;
+	/**
+	 * SHA-256 (hex) of the exact bytes written. Set by the JSON writer so a
+	 * shared report can be checked unchanged (`sha256sum <file>`), the same
+	 * way `kuyfi authz` records the matrix it ran.
+	 */
+	sha256?: string;
 }
 
 export interface WriteReportOptions {
@@ -63,11 +70,15 @@ export async function writeSecurityReportJson(
 ): Promise<WriteReportResult> {
 	const write = options.writeFile ?? fsWriteFile;
 	const path = defaultReportFileName(report.reportId);
-	await write(path, serializeSecurityReport(report), {
+	const text = serializeSecurityReport(report);
+	await write(path, text, {
 		encoding: 'utf8',
 		flag: 'wx',
 	});
-	return {path};
+	return {
+		path,
+		sha256: createHash('sha256').update(text, 'utf8').digest('hex'),
+	};
 }
 
 /**
