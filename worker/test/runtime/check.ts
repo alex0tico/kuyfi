@@ -41,7 +41,8 @@ interface CheckEnv {
 }
 
 /**
- * GET /e2e/<list_functions|scan_contract|fuzz_contract|fuzz_contract_async|get_status|get_report>?max=N&report=ID&job=ID
+ * GET /e2e/<list_functions|scan_contract|fuzz_contract|fuzz_contract_async|get_status|get_report|cancel_job|queue_and_cancel|report_count>?max=N&report=ID&job=ID
+ * cancel_job and queue_and_cancel call JobRunner.cancel directly (no MCP tool, no owner check).
  * Runs the real tool code against Testnet (read from DEMO_CONTRACT_ID in .dev.vars),
  * with a throwaway local KV and a fake user. Local verification only.
  */
@@ -50,6 +51,13 @@ async function e2e(url: URL, env: CheckEnv): Promise<Response> {
 	if (!id) return new Response('DEMO_CONTRACT_ID is not set in worker/.dev.vars', {status: 500});
 	const ctx: ToolContext = {kv: env.E2E_KV, login: url.searchParams.get('as') ?? 'e2e-local', jobs: durableJobRunner(env.FUZZ_JOBS)};
 	const tool = url.pathname.split('/')[2];
+	if (tool === 'cancel_job') return Response.json({record: (await ctx.jobs!.cancel(url.searchParams.get('job') ?? '')) ?? null});
+	if (tool === 'queue_and_cancel') {
+		const queued = JSON.parse(((await fuzzContract(ctx, {contract_id: id, max_vectors: 20, async: true})).content[0] as {text: string}).text) as {job_id: string};
+		return Response.json({record: (await ctx.jobs!.cancel(queued.job_id)) ?? null});
+	}
+
+	if (tool === 'report_count') return Response.json({reports: (await env.E2E_KV.list({prefix: 'report:'})).keys.length});
 	const t0 = performance.now();
 	let result;
 	if (tool === 'list_functions') result = await listFunctions(ctx, {contract_id: id});

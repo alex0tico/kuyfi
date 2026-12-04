@@ -59,6 +59,10 @@ export class MemoryJobRunner implements JobRunner {
 		return this.objects.has(jobId) ? this.machine(jobId).status() : undefined;
 	}
 
+	async cancel(jobId: string): Promise<JobRecord | undefined> {
+		return this.objects.has(jobId) ? this.machine(jobId).cancel() : undefined;
+	}
+
 	/** Advances the clock as needed and fires alarms until none is due within `horizonMs`. */
 	async runDueAlarms(horizonMs = 60_000): Promise<void> {
 		const until = this.clock + horizonMs;

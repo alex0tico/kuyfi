@@ -83,6 +83,8 @@ export interface JobRunner {
 	/** Idempotent: starting an existing job returns it unchanged and never runs it twice. */
 	start(spec: JobSpec): Promise<JobRecord>;
 	status(jobId: string): Promise<JobRecord | undefined>;
+	/** JobMachine.cancel() for one job; undefined if there is no such job. It does not check the owner: callers must. */
+	cancel(jobId: string): Promise<JobRecord | undefined>;
 }
 
 const KEY = 'job';

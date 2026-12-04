@@ -268,4 +268,20 @@ describe('JobMachine', () => {
 		expect(record).toMatchObject({status: 'cancelled', attempts: MAX_JOB_ATTEMPTS});
 		expect(record.error).toBeUndefined();
 	});
+
+	it('JobRunner.cancel cancels one job only, and creates nothing for an unknown id', async () => {
+		const {calls, execute} = scripted();
+		const jobs = new MemoryJobRunner(execute);
+		const a = spec();
+		const b = spec();
+		await jobs.start(a);
+		await jobs.start(b);
+		expect(await jobs.cancel(a.jobId)).toMatchObject({status: 'cancelled'});
+		expect(await jobs.cancel(spec().jobId)).toBeUndefined();
+		expect(jobs.objects.size).toBe(2);
+		await jobs.runDueAlarms();
+		expect((await jobs.status(a.jobId))!.status).toBe('cancelled');
+		expect((await jobs.status(b.jobId))!.status).toBe('done');
+		expect(calls).toEqual([b]);
+	});
 });

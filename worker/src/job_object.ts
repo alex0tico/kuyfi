@@ -31,6 +31,10 @@ export class FuzzJob extends DurableObject<Env> {
 		return this.machine().status();
 	}
 
+	cancel(): Promise<JobRecord | undefined> {
+		return this.machine().cancel();
+	}
+
 	async alarm(): Promise<void> {
 		// JobMachine never throws out of an attempt: retries are its own, bounded ones,
 		// not the runtime's automatic alarm retries.
@@ -44,5 +48,6 @@ export function durableJobRunner(namespace: DurableObjectNamespace<FuzzJob>): Jo
 	return {
 		start: async (spec) => (await stub(spec.jobId).start(spec)) as JobRecord,
 		status: async (jobId) => (await stub(jobId).status()) as JobRecord | undefined,
+		cancel: async (jobId) => (await stub(jobId).cancel()) as JobRecord | undefined,
 	};
 }
