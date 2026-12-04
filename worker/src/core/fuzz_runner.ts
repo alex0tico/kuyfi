@@ -6,6 +6,7 @@ import {fuzzFeeVectors} from './fuzzer_fee.js';
 import {fuzzLiquidityVectors} from './fuzzer_liquidity.js';
 import {fuzzMathVectors} from './fuzzer_math.js';
 import type {FuzzResult, FuzzTarget} from './fuzzer_math.js';
+import {evaluateGate} from './gate.js';
 import {HARD_MAX_VECTORS} from './guards.js';
 import {TESTNET_RPC_URL} from './network.js';
 import {auditProvenance} from './provenance.js';
@@ -184,7 +185,7 @@ export async function runFuzz(scan: ScanResult, options: FuzzOptions, reportId: 
 			? 'no findings in this run'
 			: `${findings.length} finding(s): ${byStatus.supported} supported, ${byStatus.hypothesis} hypothesis (needs confirmation against the intended policy), ${byStatus.inconclusive} inconclusive`;
 
-	return {
+	const report = {
 		schemaVersion: SCHEMA_VERSION,
 		reportId,
 		kind: 'fuzz' as const,
@@ -237,6 +238,7 @@ export async function runFuzz(scan: ScanResult, options: FuzzOptions, reportId: 
 		provenance: auditProvenance(executed.map(toAudit), refused.map(toAudit), operational.length),
 		disclaimer: DISCLAIMER,
 	};
+	return {...report, gate: evaluateGate(report)};
 }
 
 export type FuzzReport = Awaited<ReturnType<typeof runFuzz>>;

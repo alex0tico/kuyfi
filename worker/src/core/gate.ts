@@ -1,0 +1,91 @@
+import type {Severity, VulnerabilitySignal} from './result_parser.js';
+
+export type GateDecision = 'PASS' | 'FAIL' | 'INCOMPLETE';
+export type FailOn = Lowercase<Severity>;
+type Status = 'supported' | 'hypothesis' | 'inconclusive';
+
+export const DEFAULT_FAIL_ON: FailOn = 'medium';
+
+const RANK: Record<FailOn, number> = {info: 0, low: 1, medium: 2, high: 3, critical: 4};
+
+export interface GateSettings {
+	/** A counted finding at this severity or higher fails the gate. */
+	failOn?: FailOn;
+	/** Supported findings always count; these two only when asked. */
+	includeHypotheses?: boolean;
+	includeInconclusive?: boolean;
+}
+
+interface VectorRef {
+	functionName: string;
+	vectorName: string;
+}
+
+interface GateFinding extends VectorRef {
+	severity: Severity;
+	status: Status;
+}
+
+/** The parts of a fuzz report the decision reads. */
+export interface GateInput {
+	findings: GateFinding[];
+	invocations: Array<VectorRef & {signal: VulnerabilitySignal | 'OPERATIONAL_ERROR'}>;
+	summary: {noFinding: number; operationalErrors: number};
+	execution: {vectorsExecuted: number; vectorsNotRun: number};
+}
+
+const ref = ({functionName, vectorName}: VectorRef): VectorRef => ({functionName, vectorName});
+const pick = ({functionName, vectorName, severity, status}: GateFinding): GateFinding => ({functionName, vectorName, severity, status});
+
+/**
+ * FAIL: a counted finding reaches failOn. Otherwise INCOMPLETE: vectors were
+ * skipped (limit or timeout) or something failed operationally. Otherwise PASS.
+ * NOT_EVALUATED is how simulation works, so it is listed but never changes the
+ * decision. Unlike the CLI, inconclusive findings do not make a run incomplete.
+ */
+export function evaluateGate(input: GateInput, settings: GateSettings = {}) {
+	const {failOn = DEFAULT_FAIL_ON, includeHypotheses = false, includeInconclusive = false} = settings;
+	const counted = new Set<Status>(['supported']);
+	if (includeHypotheses) counted.add('hypothesis');
+	if (includeInconclusive) counted.add('inconclusive');
+	const fails = (f: GateFinding) => counted.has(f.status) && RANK[f.severity.toLowerCase() as FailOn] >= RANK[failOn];
+
+	const failing = input.findings.filter(fails).map(pick);
+	const belowGate = input.findings.filter(f => !fails(f)).map(pick);
+	const notEvaluated = input.invocations.filter(i => i.signal === 'NOT_EVALUATED').map(ref);
+
+	const incomplete: string[] = [];
+	if (input.execution.vectorsNotRun > 0) incomplete.push(`${input.execution.vectorsNotRun} vector(s) skipped by the simulation limit`);
+	const timedOut = input.invocations.filter(i => i.signal === 'TIMEOUT').length;
+	if (timedOut > 0) incomplete.push(`${timedOut} vector(s) timed out`);
+	if (input.summary.operationalErrors > 0) incomplete.push(`${input.summary.operationalErrors} operational error(s)`);
+
+	const decision: GateDecision = failing.length > 0 ? 'FAIL' : incomplete.length > 0 ? 'INCOMPLETE' : 'PASS';
+
+	// "No finding in this run" is all a vector without a finding shows: never worded as protection.
+	const sentences = [
+		`${decision}: ${failing.length} finding(s) count against fail_on ${failOn}.`,
+		`${input.execution.vectorsExecuted} vector(s) executed, ${input.summary.noFinding} with no finding in this run.`,
+	];
+	if (belowGate.length > 0) sentences.push(`${belowGate.length} finding(s) do not count against this gate.`);
+	if (incomplete.length > 0) sentences.push(`The run is incomplete: ${incomplete.join('; ')}.`);
+	if (notEvaluated.length > 0) {
+		sentences.push(`Authorization was not evaluated: a simulation cannot show whether ${notEvaluated.length} access vector(s) would be rejected.`);
+	}
+
+	return {
+		decision,
+		failOn,
+		includeHypotheses,
+		includeInconclusive,
+		statement: sentences.join(' '),
+		failing,
+		/** Findings that did not count: below failOn, or a status that was not asked for. */
+		notCounted: belowGate,
+		/** Listed in every decision; empty does not mean authorization was verified. */
+		notEvaluated,
+		incomplete,
+	};
+}
+
+export type Gate = ReturnType<typeof evaluateGate>;
