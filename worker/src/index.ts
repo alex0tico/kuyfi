@@ -75,7 +75,7 @@ function createServer(): McpServer {
 		"fuzz_contract",
 		{
 			description:
-				'Run generated attack vectors against a Soroban contract on Testnet in SIMULATION only (nothing is signed or sent). Results are findings, inconclusive results and "not evaluated" vectors; zero findings is not a security guarantee. Optional context_id (from set_context) supplies roles and known values; every finding lists the provenance of each input, and the report records the seed so the run can be repeated. With async=true it returns a job_id at once; follow it with get_status. Limited to 20 runs per hour per user (an async run counts when it is queued).',
+				'Run generated attack vectors against a Soroban contract on Testnet in SIMULATION only (nothing is signed or sent). Results are findings, inconclusive results and "not evaluated" vectors; zero findings is not a security guarantee. Optional context_id (from set_context) supplies roles and known values; every finding lists the provenance of each input, and the report records the seed so the run can be repeated. The gate field of the report is PASS, FAIL or INCOMPLETE: FAIL when a supported finding reaches fail_on (default medium); include_hypotheses and include_inconclusive make those count too. With async=true it returns a job_id at once; follow it with get_status. Limited to 20 runs per hour per user (an async run counts when it is queued).',
 			inputSchema: fuzzContractInput,
 		},
 		(args) => fuzzContract(ctx, args),

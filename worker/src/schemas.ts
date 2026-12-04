@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { FAIL_ON_LEVELS } from "./core/gate.js";
 import { MAX_SEED } from "./core/seed.js";
 
 /**
@@ -49,6 +50,12 @@ export const fuzzContractInput = z.strictObject({
 	seed: seedInput.describe(
 		`Integer 0-${MAX_SEED} that drives every generated test datum. Overrides the seed fixed in the context. Absent: the context's seed, else a generated one; either way it is recorded in the report.`,
 	),
+	fail_on: z
+		.enum(FAIL_ON_LEVELS)
+		.optional()
+		.describe("gate is FAIL when a counted finding has this severity or higher. Default medium."),
+	include_hypotheses: z.boolean().optional().describe("true: hypotheses also count for gate. Default false: only supported findings."),
+	include_inconclusive: z.boolean().optional().describe("true: inconclusive findings also count for gate. Default false."),
 	async: z
 		.boolean()
 		.optional()

@@ -1,7 +1,8 @@
 import type {Severity, VulnerabilitySignal} from './result_parser.js';
 
 export type GateDecision = 'PASS' | 'FAIL' | 'INCOMPLETE';
-export type FailOn = Lowercase<Severity>;
+export const FAIL_ON_LEVELS = ['info', 'low', 'medium', 'high', 'critical'] as const satisfies ReadonlyArray<Lowercase<Severity>>;
+export type FailOn = (typeof FAIL_ON_LEVELS)[number];
 type Status = 'supported' | 'hypothesis' | 'inconclusive';
 
 export const DEFAULT_FAIL_ON: FailOn = 'medium';

@@ -1,4 +1,5 @@
 import type {ContextConfig} from './context_config.js';
+import type {GateSettings} from './gate.js';
 
 /**
  * Asynchronous fuzz jobs. One job = one Durable Object (addressed by
@@ -45,6 +46,8 @@ export interface JobSpec {
 	seed?: number;
 	context?: ContextConfig;
 	contextId?: string;
+	/** What gate was asked to count, defaults already applied. Absent in jobs queued before it existed. */
+	gate?: GateSettings;
 }
 
 export interface JobRecord {

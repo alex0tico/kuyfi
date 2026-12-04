@@ -2,6 +2,8 @@ import {rpc as SorobanRpc} from '@stellar/stellar-sdk';
 import {ContextConfigError, parseContextConfig} from './core/context_config.js';
 import type {ContextConfig} from './core/context_config.js';
 import {runFuzz, SCAN_SUBREQUESTS} from './core/fuzz_runner.js';
+import {DEFAULT_FAIL_ON, evaluateGate, FAIL_ON_LEVELS} from './core/gate.js';
+import type {FailOn, GateSettings} from './core/gate.js';
 import {assertTestnet, parseContractId, parseMaxVectors, parseMode, parseSeed, testnetRpcUrl, ToolError} from './core/guards.js';
 import {buildScanReport, toPublicFunction} from './core/public_scan.js';
 import {scanContract, ScanError} from './core/scanner.js';
@@ -200,6 +202,17 @@ interface FuzzSpec {
 	context?: ContextConfig;
 	contextId?: string;
 	jobId?: string;
+	gate?: GateSettings;
+}
+
+/** The gate settings of a call, defaults applied. An unknown fail_on is refused, never replaced. */
+function parseGateSettings(args: {fail_on?: string; include_hypotheses?: boolean; include_inconclusive?: boolean}): Required<GateSettings> {
+	const failOn = args.fail_on ?? DEFAULT_FAIL_ON;
+	if (!(FAIL_ON_LEVELS as readonly string[]).includes(failOn)) {
+		throw new ToolError(`fail_on must be one of ${FAIL_ON_LEVELS.join(', ')}.`);
+	}
+
+	return {failOn: failOn as FailOn, includeHypotheses: args.include_hypotheses === true, includeInconclusive: args.include_inconclusive === true};
 }
 
 const neverCancelled = async () => false;
@@ -217,8 +230,10 @@ async function fuzzAndSave(deps: FuzzDeps, owner: string, spec: FuzzSpec, isCanc
 		},
 		newReportId(),
 	);
+	// Same run, same incomplete causes: only what counts against the gate depends on the request.
+	const gate = evaluateGate({...fuzz, incomplete: fuzz.gate.incomplete}, spec.gate);
 	// The stored report names its context and job, so get_report shows what drove the run.
-	const report = {...fuzz, ...(spec.contextId ? {contextId: spec.contextId} : {}), ...(spec.jobId ? {jobId: spec.jobId} : {})};
+	const report = {...fuzz, gate, ...(spec.contextId ? {contextId: spec.contextId} : {}), ...(spec.jobId ? {jobId: spec.jobId} : {})};
 	if (!(await isCancelled())) {
 		await saveReport(deps.kv, owner, report);
 		// The cancel may have arrived while the report was being written.
@@ -271,7 +286,18 @@ async function startJob(jobs: JobRunner, spec: JobSpec): Promise<JobRecord> {
 
 export function fuzzContract(
 	ctx: ToolContext,
-	args: {contract_id: string; mode?: string; max_vectors?: number; network?: string; context_id?: string; seed?: number; async?: boolean},
+	args: {
+		contract_id: string;
+		mode?: string;
+		max_vectors?: number;
+		network?: string;
+		context_id?: string;
+		seed?: number;
+		fail_on?: string;
+		include_hypotheses?: boolean;
+		include_inconclusive?: boolean;
+		async?: boolean;
+	},
 ): Promise<ToolResult> {
 	return guarded(async () => {
 		const login = requireLogin(ctx);
@@ -280,6 +306,7 @@ export function fuzzContract(
 		const contractId = parseContractId(args.contract_id);
 		const maxVectors = parseMaxVectors(args.max_vectors);
 		const seedArg = parseSeed(args.seed);
+		const gate = parseGateSettings(args);
 		if (args.async && !ctx.jobs) throw new ToolError('Asynchronous runs are not available on this server. Call fuzz_contract without async.');
 		// Before the quota: a wrong, expired or foreign context_id costs no run.
 		const saved = args.context_id === undefined ? undefined : await loadContext(ctx.kv, login, args.context_id);
@@ -289,6 +316,7 @@ export function fuzzContract(
 		const spec: FuzzSpec = {
 			contractId,
 			maxVectors,
+			gate,
 			...(seed === undefined ? {} : {seed}),
 			...(saved ? {context: saved.context, contextId: saved.contextId} : {}),
 		};

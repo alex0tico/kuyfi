@@ -3,6 +3,7 @@ import {rpc as SorobanRpc, StrKey} from '@stellar/stellar-sdk';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {simulationAllowance} from '../src/core/fuzz_runner.js';
 import {scanWasmBytes} from '../src/core/scanner.js';
+import {fuzzContractInput} from '../src/schemas.js';
 import {FakeKv} from './fake_kv.js';
 import {fuzzContract, getReport, listFunctions, reportCard, scanContractTool, type ToolContext} from '../src/tools.js';
 
@@ -136,6 +137,48 @@ describe('fuzz_contract', () => {
 		expect(blocked.isError).toBe(true);
 		expect(text(blocked)).toMatch(/Rate limit reached: 20 fuzz calls per hour/);
 		expect((await fuzzContract(makeCtx(kv, 'bob'), {contract_id: FAKE_ID, max_vectors: 1})).isError).toBeUndefined();
+	});
+
+	it('gate defaults to medium with supported findings only, and follows fail_on and the include flags', async () => {
+		mockSimulate(() => ({_parsed: true, id: '1', latestLedger: 1, error: 'HostError: Error(Storage, MissingValue)', events: []}));
+		const kv = new FakeKv();
+		const fuzz = async (extra: object) =>
+			JSON.parse(text(await fuzzContract(makeCtx(kv), {contract_id: FAKE_ID, max_vectors: 50, seed: 7, ...extra})));
+
+		const byDefault = await fuzz({});
+		expect(byDefault.summary.byStatus.inconclusive).toBeGreaterThan(0);
+		expect(byDefault.gate).toMatchObject({decision: 'PASS', failOn: 'medium', includeHypotheses: false, includeInconclusive: false, failing: []});
+
+		const asked = await fuzz({include_inconclusive: true, include_hypotheses: true, fail_on: 'info'});
+		expect(asked.gate).toMatchObject({decision: 'FAIL', failOn: 'info', includeHypotheses: true, includeInconclusive: true});
+		expect(asked.gate.failing).toHaveLength(asked.findings.length);
+		const critical = await fuzz({include_inconclusive: true, fail_on: 'critical'});
+		expect(critical.gate).toMatchObject({decision: 'PASS', failOn: 'critical', failing: []});
+
+		// Only gate depends on these settings.
+		expect(asked.verdict).toBe(byDefault.verdict);
+		expect(asked.summary).toEqual(byDefault.summary);
+		const stored = JSON.parse(text(await getReport(makeCtx(kv), {report_id: asked.report_id})));
+		expect(stored.gate).toEqual(asked.gate);
+		// The causes of an incomplete run are kept when the settings change.
+		const capped = await fuzz({max_vectors: 1, fail_on: 'high'});
+		expect(capped.gate).toMatchObject({decision: 'INCOMPLETE', failOn: 'high'});
+		expect(capped.gate.incomplete).toHaveLength(1);
+	});
+
+	it('refuses an unknown fail_on before using the quota or simulating', async () => {
+		const sim = mockSimulate(() => ({}));
+		const kv = new FakeKv();
+		for (const fail_on of ['severe', 'MEDIUM', '']) {
+			const r = await fuzzContract(makeCtx(kv), {contract_id: FAKE_ID, fail_on});
+			expect(r.isError).toBe(true);
+			expect(text(r)).toBe('fail_on must be one of info, low, medium, high, critical.');
+		}
+
+		expect(sim).not.toHaveBeenCalled();
+		expect([...kv.store.keys()]).toEqual([]);
+		expect(fuzzContractInput.safeParse({contract_id: FAKE_ID, fail_on: 'severe'}).success).toBe(false);
+		expect(fuzzContractInput.safeParse({contract_id: FAKE_ID, fail_on: 'high', include_hypotheses: true, include_inconclusive: false}).success).toBe(true);
 	});
 
 	it('keeps simulations within the subrequest budget', () => {

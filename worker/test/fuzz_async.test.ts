@@ -65,6 +65,40 @@ describe('fuzz_contract async=true', () => {
 		expect(viaJob.provenance).toEqual(direct.provenance);
 	});
 
+	it('keeps the gate settings in the job, and the job reports the same gate as a direct run', async () => {
+		mockSimulate();
+		const {runner, ctx} = setup();
+		const settings = {fail_on: 'low', include_hypotheses: true, include_inconclusive: true};
+		const args = {contract_id: FAKE_ID, max_vectors: 10, seed: 11, ...settings};
+		const direct = json(await fuzzContract(ctx(), args));
+		const queued = json(await fuzzContract(ctx(), {...args, async: true}));
+		expect((await runner.status(queued.job_id))!.spec.gate).toEqual({failOn: 'low', includeHypotheses: true, includeInconclusive: true});
+		await runner.runDueAlarms();
+		const viaJob = json(await getReport(ctx(), {report_id: (await runner.status(queued.job_id))!.reportId!}));
+		expect(viaJob.gate).toMatchObject({decision: 'FAIL', failOn: 'low'});
+		expect(viaJob.gate).toEqual(direct.gate);
+	});
+
+	it('stores the default gate settings, and refuses an unknown fail_on without queueing', async () => {
+		mockSimulate();
+		const {kv, runner, ctx} = setup();
+		const refused = await fuzzContract(ctx(), {contract_id: FAKE_ID, fail_on: 'severe', async: true});
+		expect(refused.isError).toBe(true);
+		expect(runner.objects.size).toBe(0);
+		expect(fuzzQuota(kv)).toEqual([]);
+
+		const body = json(await fuzzContract(ctx(), {contract_id: FAKE_ID, max_vectors: 3, async: true}));
+		expect((await runner.status(body.job_id))!.spec.gate).toEqual({failOn: 'medium', includeHypotheses: false, includeInconclusive: false});
+	});
+
+	it('a job queued without gate settings runs with the defaults', async () => {
+		mockSimulate();
+		const kv = new FakeKv();
+		const outcome = await executeFuzzJob({kv: asKv(kv), scan: fixtureScan}, {jobId: newJobId(), owner: 'alice', contractId: FAKE_ID, maxVectors: 3});
+		const report = json(await getReport({kv: asKv(kv), login: 'alice'}, {report_id: (outcome as {reportId: string}).reportId}));
+		expect(report.gate).toMatchObject({failOn: 'medium', includeHypotheses: false, includeInconclusive: false});
+	});
+
 	it('fixes the context and seed at enqueue time, so the job does not depend on the context still existing', async () => {
 		mockSimulate();
 		const {kv, runner, ctx} = setup();
