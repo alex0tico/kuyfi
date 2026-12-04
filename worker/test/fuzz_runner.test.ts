@@ -123,6 +123,54 @@ describe('runFuzz provenance', () => {
 	});
 });
 
+describe('runFuzz invocations', () => {
+	/** Cycles accepted / rejected / tool failure, so findings and non-findings both occur. */
+	function mixedSimulations() {
+		const calls: string[] = [];
+		vi.spyOn(SorobanRpc.Server.prototype, 'simulateTransaction').mockImplementation((async (tx: Transaction) => {
+			const invoke = (tx.operations[0] as unknown as {func: {invokeContract(): {functionName(): Buffer}}}).func.invokeContract();
+			calls.push(invoke.functionName().toString());
+			const base = {_parsed: true, id: '1', latestLedger: 1, events: []};
+			if (calls.length % 3 === 0) throw new Error('network down');
+			return calls.length % 3 === 1 ? {...base, result: {auth: [], retval: undefined}} : {...base, error: 'HostError: Error(Storage, MissingValue)'};
+		}) as never);
+		return calls;
+	}
+
+	it('every executed vector appears exactly once, with its function, vector, inputs and signal', async () => {
+		for (const maxVectors of [50, 3]) {
+			const calls = mixedSimulations();
+			const s = await scan();
+			const report = await runFuzz(s, {maxVectors, subrequestBudget: 1000, seed: 7}, REPORT_ID, NOW);
+			vi.restoreAllMocks();
+			const {invocations, summary, findings} = report;
+
+			// One entry per simulation sent, in the same order; vectors not run are not listed.
+			expect(invocations.map(i => i.functionName)).toEqual(calls);
+			expect(invocations).toHaveLength(report.execution.vectorsExecuted);
+			const key = (v: {functionName: string; vectorName: string}) => `${v.functionName}::${v.vectorName}`;
+			expect(new Set(invocations.map(key)).size).toBe(invocations.length);
+
+			const paramNames = new Map(s.functions.map(f => [f.name, f.params.map(p => p.name)]));
+			for (const i of invocations) {
+				expect(i.inputs.map(x => x.param), key(i)).toEqual(paramNames.get(i.functionName));
+				expect(i.signal, key(i)).toBeTruthy();
+			}
+
+			// The list agrees with the findings and the counts the report already had.
+			for (const f of findings) expect(invocations.find(i => key(i) === key(f))).toMatchObject({signal: f.signal, inputs: f.inputs});
+			const count = (...signals: string[]) => invocations.filter(i => signals.includes(i.signal)).length;
+			expect(count('SECURE', 'PRECONDITION_FAIL')).toBe(summary.noFinding);
+			expect(count('NOT_EVALUATED')).toBe(summary.notEvaluated);
+			expect(count('OPERATIONAL_ERROR')).toBe(summary.operationalErrors);
+			expect(summary.totalFindings + summary.noFinding + summary.notEvaluated + summary.operationalErrors).toBe(invocations.length);
+			expect(count('OPERATIONAL_ERROR')).toBeGreaterThan(0);
+			if (maxVectors === 50) expect(summary.noFinding + summary.notEvaluated).toBeGreaterThan(0);
+			else expect(report.execution.vectorsNotRun).toBeGreaterThan(0);
+		}
+	});
+});
+
 describe('runFuzz context', () => {
 	const ADMIN = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 9)).publicKey();
 	const context = parseContextConfig({

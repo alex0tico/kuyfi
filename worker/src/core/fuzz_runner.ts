@@ -64,6 +64,16 @@ function usedContextKeys(results: FuzzResult[]): string[] {
 	return [...keys].sort();
 }
 
+/** One executed vector, with or without a finding. */
+export interface Invocation {
+	functionName: string;
+	vectorName: string;
+	/** One provenance entry per argument, in parameter order. */
+	inputs: InputProvenance[];
+	/** OPERATIONAL_ERROR (same name as the CLI): the tool or network failed, so it says nothing about the contract. */
+	signal: VulnerabilitySignal | 'OPERATIONAL_ERROR';
+}
+
 const toAudit = (r: FuzzResult): InvocationAudit => ({
 	functionName: r.target.functionName,
 	vectorName: r.vectorName,
@@ -132,6 +142,13 @@ export async function runFuzz(scan: ScanResult, options: FuzzOptions, reportId: 
 		details: r.result.details,
 		raw: r.result.rawErrorCode,
 		inputs: r.inputs ?? [],
+	}));
+	// In execution order, so runs can be compared vector by vector, not only by their findings.
+	const invocations: Invocation[] = rows.map(r => ({
+		functionName: r.functionName,
+		vectorName: r.vectorName,
+		inputs: r.inputs,
+		signal: r.raw === 'EXCEPTION' ? 'OPERATIONAL_ERROR' : r.signal,
 	}));
 	// A tool/network failure is not a finding about the contract.
 	const operational = rows.filter(r => r.raw === 'EXCEPTION');
@@ -211,6 +228,7 @@ export async function runFuzz(scan: ScanResult, options: FuzzOptions, reportId: 
 			operationalErrors: operational.length + operationalErrors.length,
 		},
 		findings,
+		invocations,
 		coverage: {
 			notEvaluated,
 			operationalErrors: [...operational.map(r => `${r.functionName}::${r.vectorName}: ${r.details}`), ...operationalErrors],
