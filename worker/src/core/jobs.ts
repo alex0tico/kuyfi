@@ -11,6 +11,9 @@ import type {ContextConfig} from './context_config.js';
  *                        |--permanent error or no attempts left--> failed
  *   queued/running --cancel--> cancelled
  *
+ * Cancelling does not stop an attempt already running: when it ends, its
+ * outcome is dropped and the record stays cancelled.
+ *
  * done/failed/cancelled records are deleted 24 h after they finish, like reports.
  */
 
@@ -64,6 +67,9 @@ export interface JobRecord {
 /** Result of one execution attempt. Permanent failures (retryable: false) are not retried. */
 export type AttemptOutcome = {ok: true; reportId: string} | {ok: false; retryable: boolean; message: string};
 
+/** Runs one attempt. `isCancelled` reads the stored record, so the attempt can avoid keeping results nobody will get. */
+export type JobExecutor = (spec: JobSpec, isCancelled: () => Promise<boolean>) => Promise<AttemptOutcome>;
+
 /** The slice of Durable Object storage the machine uses. */
 export interface JobStorage {
 	get(key: string): Promise<unknown>;
@@ -86,7 +92,7 @@ const isFinished = (status: JobStatus) => status === 'done' || status === 'faile
 export class JobMachine {
 	constructor(
 		private readonly storage: JobStorage,
-		private readonly execute: (spec: JobSpec) => Promise<AttemptOutcome>,
+		private readonly execute: JobExecutor,
 		private readonly now: () => number = () => Date.now(),
 	) {}
 
@@ -145,10 +151,14 @@ export class JobMachine {
 
 		let outcome: AttemptOutcome;
 		try {
-			outcome = await this.execute(record.spec);
+			outcome = await this.execute(record.spec, async () => (await this.status())?.status === 'cancelled');
 		} catch {
 			outcome = {ok: false, retryable: true, message: 'Unexpected error while running the job.'};
 		}
+
+		// cancel() may have run while the attempt did: the copy in `record` is stale.
+		const current = await this.status();
+		if (!current || current.status === 'cancelled') return;
 
 		if (outcome.ok) {
 			record.status = 'done';

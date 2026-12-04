@@ -220,4 +220,52 @@ describe('JobMachine', () => {
 		expect(await jobs.machine(id).cancel()).toBeUndefined();
 		expect(await jobs.status(id)).toBeUndefined();
 	});
+
+	const transient = {ok: false as const, retryable: true, message: 'RPC down'};
+	it.each([
+		['succeeds', {ok: true as const, reportId: 'kyf-late'}],
+		['fails permanently', {ok: false as const, retryable: false, message: 'nope'}],
+		['fails transiently (no retry)', transient],
+		['throws (no retry)', new Error('boom')],
+	])('a job cancelled while it runs stays cancelled when the attempt then %s', async (_name, outcome) => {
+		let calls = 0;
+		const seen: boolean[] = [];
+		let during: unknown;
+		const jobs: MemoryJobRunner = new MemoryJobRunner(async (s, isCancelled) => {
+			calls++;
+			seen.push(await isCancelled());
+			during = await jobs.machine(s.jobId).cancel();
+			seen.push(await isCancelled());
+			if (outcome instanceof Error) throw outcome;
+			return outcome;
+		});
+		const s = spec();
+		await jobs.start(s);
+		await jobs.runDueAlarms(0);
+
+		expect(seen).toEqual([false, true]);
+		const record = (await jobs.status(s.jobId))!;
+		expect(record).toEqual(during);
+		expect(record).toMatchObject({status: 'cancelled', attempts: 1});
+		expect(jobs.storage(s.jobId).alarmAt).toBe(Date.parse(record.expiresAt!));
+
+		await jobs.runDueAlarms();
+		expect(calls).toBe(1);
+		await jobs.runDueAlarms(JOB_TTL_MS);
+		expect(await jobs.status(s.jobId)).toBeUndefined();
+	});
+
+	it('a job cancelled during its last attempt is not turned into failed', async () => {
+		let calls = 0;
+		const jobs: MemoryJobRunner = new MemoryJobRunner(async s => {
+			if (++calls === MAX_JOB_ATTEMPTS) await jobs.machine(s.jobId).cancel();
+			return transient;
+		});
+		const s = spec();
+		await jobs.start(s);
+		await jobs.runDueAlarms();
+		const record = (await jobs.status(s.jobId))!;
+		expect(record).toMatchObject({status: 'cancelled', attempts: MAX_JOB_ATTEMPTS});
+		expect(record.error).toBeUndefined();
+	});
 });

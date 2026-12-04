@@ -19,7 +19,7 @@ export class FuzzJob extends DurableObject<Env> {
 				setAlarm: (at) => storage.setAlarm(at),
 				deleteAll: () => storage.deleteAll(),
 			},
-			(spec) => executeFuzzJob({ kv: this.env.OAUTH_KV, ...(budget === undefined ? {} : { subrequestBudget: budget }) }, spec),
+			(spec, isCancelled) => executeFuzzJob({ kv: this.env.OAUTH_KV, ...(budget === undefined ? {} : { subrequestBudget: budget }) }, spec, isCancelled),
 		);
 	}
 

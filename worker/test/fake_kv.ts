@@ -5,6 +5,10 @@ export class FakeKv {
 	async get(key: string) {
 		return this.store.get(key) ?? null;
 	}
+	async delete(key: string) {
+		this.store.delete(key);
+		this.ttl.delete(key);
+	}
 	async put(key: string, value: string, options?: {expirationTtl?: number}) {
 		this.store.set(key, value);
 		this.ttl.set(key, options?.expirationTtl);

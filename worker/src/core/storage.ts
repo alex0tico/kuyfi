@@ -60,6 +60,10 @@ export async function saveReport<T extends {reportId: string}>(
 	});
 }
 
+export async function deleteReport(kv: KVNamespace, reportId: string): Promise<void> {
+	await kv.delete(`report:${reportId}`);
+}
+
 export async function loadReport(
 	kv: KVNamespace,
 	owner: string,

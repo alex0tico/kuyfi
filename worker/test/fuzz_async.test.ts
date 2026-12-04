@@ -26,7 +26,7 @@ const mockSimulate = () =>
 /** Tool context + in-memory job runner whose jobs run the real executeFuzzJob against the same KV. */
 function setup(scan: (id: string) => Promise<ReturnType<typeof scanWasmBytes>> = fixtureScan) {
 	const kv = new FakeKv();
-	const runner = new MemoryJobRunner(spec => executeFuzzJob({kv: asKv(kv), scan}, spec));
+	const runner = new MemoryJobRunner((spec, isCancelled) => executeFuzzJob({kv: asKv(kv), scan}, spec, isCancelled));
 	const ctx = (login = 'alice'): ToolContext => ({kv: asKv(kv), login, scan, jobs: runner});
 	return {kv, runner, ctx};
 }
@@ -138,6 +138,50 @@ describe('fuzz_contract async=true', () => {
 		expect(text(r)).toMatch(/Asynchronous runs are not available/);
 		expect(fuzzQuota(kv)).toEqual([]);
 		expect((await fuzzContract(ctx, {contract_id: FAKE_ID, max_vectors: 1})).isError).toBeUndefined();
+	});
+});
+
+describe('cancelling a job while it runs', () => {
+	const reportKeys = (kv: FakeKv) => [...kv.store.keys()].filter(k => k.startsWith('report:'));
+	const queue = async (ctx: ToolContext) => json(await fuzzContract(ctx, {contract_id: FAKE_ID, max_vectors: 3, async: true})).job_id as string;
+
+	it('during the simulations: they finish, but no report is saved and the job stays cancelled', async () => {
+		const sim = mockSimulate();
+		let jobId = '';
+		const {kv, runner, ctx} = setup(async id => {
+			await runner.machine(jobId).cancel();
+			return fixtureScan(id);
+		});
+		jobId = await queue(ctx());
+		const put = vi.spyOn(kv, 'put');
+		await runner.runDueAlarms();
+
+		expect(sim).toHaveBeenCalledTimes(3);
+		expect(put).not.toHaveBeenCalled();
+		expect(reportKeys(kv)).toEqual([]);
+		const job = (await runner.status(jobId))!;
+		expect(job).toMatchObject({status: 'cancelled', attempts: 1});
+		expect(job.reportId).toBeUndefined();
+	});
+
+	it('while the report is being written: the report is deleted again', async () => {
+		mockSimulate();
+		const {kv, runner, ctx} = setup();
+		const jobId = await queue(ctx());
+		const put = kv.put.bind(kv);
+		let written = 0;
+		vi.spyOn(kv, 'put').mockImplementation(async (key, value, options) => {
+			await put(key, value, options);
+			if (key.startsWith('report:')) {
+				written++;
+				await runner.machine(jobId).cancel();
+			}
+		});
+		await runner.runDueAlarms();
+
+		expect(written).toBe(1);
+		expect(reportKeys(kv)).toEqual([]);
+		expect(await runner.status(jobId)).toMatchObject({status: 'cancelled'});
 	});
 });
 

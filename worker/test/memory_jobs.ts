@@ -1,4 +1,4 @@
-import {JobMachine, type AttemptOutcome, type JobRecord, type JobRunner, type JobSpec, type JobStorage} from '../src/core/jobs.js';
+import {JobMachine, type JobExecutor, type JobRecord, type JobRunner, type JobSpec, type JobStorage} from '../src/core/jobs.js';
 
 /** One Durable Object's storage: a key/value map plus a single pending alarm. */
 export class MemoryJobStorage implements JobStorage {
@@ -33,7 +33,7 @@ export class MemoryJobRunner implements JobRunner {
 	startCalls = 0;
 	failFirstStarts = 0;
 
-	constructor(private readonly execute: (spec: JobSpec) => Promise<AttemptOutcome>) {}
+	constructor(private readonly execute: JobExecutor) {}
 
 	storage(jobId: string): MemoryJobStorage {
 		let s = this.objects.get(jobId);

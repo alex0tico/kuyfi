@@ -9,7 +9,7 @@ import type {ScanResult} from './core/scanner.js';
 import {isJobId, MAX_JOB_ATTEMPTS, newJobId} from './core/jobs.js';
 import type {AttemptOutcome, JobRecord, JobRunner, JobSpec} from './core/jobs.js';
 import {buildCardModel, buildCardSvg, cardText} from './core/report_card.js';
-import {consumeQuota, loadContext, loadReport, newContextId, newReportId, saveContext, saveReport} from './core/storage.js';
+import {consumeQuota, deleteReport, loadContext, loadReport, newContextId, newReportId, saveContext, saveReport} from './core/storage.js';
 
 export const FUZZ_PER_HOUR = 20;
 export const SCAN_PER_HOUR = 60;
@@ -202,8 +202,10 @@ interface FuzzSpec {
 	jobId?: string;
 }
 
-/** Scan + simulate + store: the same code for a direct call and for a job. */
-async function fuzzAndSave(deps: FuzzDeps, owner: string, spec: FuzzSpec) {
+const neverCancelled = async () => false;
+
+/** Scan + simulate + store: the same code for a direct call and for a job. A cancelled job keeps no report. */
+async function fuzzAndSave(deps: FuzzDeps, owner: string, spec: FuzzSpec, isCancelled = neverCancelled) {
 	const scan = await doScan(deps, spec.contractId);
 	const fuzz = await runFuzz(
 		scan,
@@ -217,7 +219,12 @@ async function fuzzAndSave(deps: FuzzDeps, owner: string, spec: FuzzSpec) {
 	);
 	// The stored report names its context and job, so get_report shows what drove the run.
 	const report = {...fuzz, ...(spec.contextId ? {contextId: spec.contextId} : {}), ...(spec.jobId ? {jobId: spec.jobId} : {})};
-	await saveReport(deps.kv, owner, report);
+	if (!(await isCancelled())) {
+		await saveReport(deps.kv, owner, report);
+		// The cancel may have arrived while the report was being written.
+		if (await isCancelled()) await deleteReport(deps.kv, report.reportId);
+	}
+
 	return report;
 }
 
@@ -226,9 +233,10 @@ async function fuzzAndSave(deps: FuzzDeps, owner: string, spec: FuzzSpec) {
  * not change on retry (no such contract, unreadable spec, invalid input) are
  * permanent; RPC and other failures are transient and retried by the job.
  */
-export async function executeFuzzJob(deps: FuzzDeps, spec: JobSpec): Promise<AttemptOutcome> {
+export async function executeFuzzJob(deps: FuzzDeps, spec: JobSpec, isCancelled?: () => Promise<boolean>): Promise<AttemptOutcome> {
 	try {
-		const report = await fuzzAndSave(deps, spec.owner, spec);
+		// For a cancelled job the report was not kept; JobMachine drops this outcome.
+		const report = await fuzzAndSave(deps, spec.owner, spec, isCancelled);
 		return {ok: true, reportId: report.reportId};
 	} catch (error) {
 		if (error instanceof ToolError) return {ok: false, retryable: false, message: error.message};
