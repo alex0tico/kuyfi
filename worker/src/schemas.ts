@@ -58,3 +58,7 @@ export const fuzzContractInput = z.strictObject({
 export const getStatusInput = z.strictObject({
 	job_id: z.string().describe("The job_id returned by fuzz_contract with async=true."),
 });
+
+export const cancelJobInput = z.strictObject({
+	job_id: z.string().describe("The job_id returned by fuzz_contract with async=true."),
+});

@@ -5,8 +5,8 @@ import { createMcpHandler, getMcpAuthContext } from "agents/mcp/server";
 import { z } from "zod";
 import { GitHubHandler } from "./github-handler";
 import { durableJobRunner } from "./job_object";
-import { contractId, fuzzContractInput, getStatusInput, network, setContextInput } from "./schemas";
-import { fuzzContract, getReport, getStatus, listFunctions, reportCard, scanContractTool, parseSubrequestBudget, setContext, type ToolContext } from "./tools";
+import { cancelJobInput, contractId, fuzzContractInput, getStatusInput, network, setContextInput } from "./schemas";
+import { cancelJob, fuzzContract, getReport, getStatus, listFunctions, reportCard, scanContractTool, parseSubrequestBudget, setContext, type ToolContext } from "./tools";
 
 export { FuzzJob } from "./job_object";
 import type { Props } from "./utils";
@@ -85,10 +85,20 @@ function createServer(): McpServer {
 		"get_status",
 		{
 			description:
-				'Status of a job you queued with fuzz_contract async=true: queued, running, done (with report_id for get_report) or failed (with the reason). Transient failures are retried automatically, up to 3 attempts. Private to you; kept 24 hours after the job ends.',
+				'Status of a job you queued with fuzz_contract async=true: queued, running, done (with report_id for get_report), failed (with the reason) or cancelled. Transient failures are retried automatically, up to 3 attempts. Private to you; kept 24 hours after the job ends.',
 			inputSchema: getStatusInput,
 		},
 		(args) => getStatus(ctx, args),
+	);
+
+	server.registerTool(
+		"cancel_job",
+		{
+			description:
+				"Cancel a job you queued with fuzz_contract async=true. A queued job will not run; for a running one, simulations already in progress finish but no report is saved. A job that is already done, failed or cancelled is not changed. Returns the job's status. The hourly fuzz limit is not given back. Private to you.",
+			inputSchema: cancelJobInput,
+		},
+		(args) => cancelJob(ctx, args),
 	);
 
 	return server;

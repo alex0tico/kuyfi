@@ -345,19 +345,36 @@ function publicJob(record: JobRecord) {
 	}
 }
 
+/** One of the caller's own jobs, by id; throws for an invalid id or a job the caller cannot see. */
+async function loadOwnJob(ctx: ToolContext, login: string, jobId: string): Promise<{jobs: JobRunner; record: JobRecord}> {
+	// Checked before any Durable Object is addressed.
+	if (!isJobId(jobId)) throw new ToolError('Invalid job_id format.');
+	if (!ctx.jobs) throw new ToolError('Asynchronous runs are not available on this server.');
+	const record = await ctx.jobs.status(jobId);
+	// Same answer for "missing", "expired" and "someone else's": do not reveal which.
+	if (!record || record.spec.owner !== login) throw new ToolError(JOB_NOT_FOUND);
+	return {jobs: ctx.jobs, record};
+}
+
+const JOB_NOT_FOUND = 'Job not found. Jobs are kept for 24 hours after they finish and are only visible to the user who created them.';
+
 /** Status of one of the caller's asynchronous jobs. */
 export function getStatus(ctx: ToolContext, args: {job_id: string}): Promise<ToolResult> {
 	return guarded(async () => {
 		const login = requireLogin(ctx);
-		// Checked before any Durable Object is addressed.
-		if (!isJobId(args.job_id)) throw new ToolError('Invalid job_id format.');
-		if (!ctx.jobs) throw new ToolError('Asynchronous runs are not available on this server.');
-		const record = await ctx.jobs.status(args.job_id);
-		// Same answer for "missing", "expired" and "someone else's": do not reveal which.
-		if (!record || record.spec.owner !== login) {
-			throw new ToolError('Job not found. Jobs are kept for 24 hours after they finish and are only visible to the user who created them.');
-		}
+		const {record} = await loadOwnJob(ctx, login, args.job_id);
+		return ok(publicJob(record));
+	});
+}
 
+/** Cancels one of the caller's jobs; a finished one is returned unchanged. The fuzz quota is not given back. */
+export function cancelJob(ctx: ToolContext, args: {job_id: string}): Promise<ToolResult> {
+	return guarded(async () => {
+		const login = requireLogin(ctx);
+		// Ownership first: JobRunner.cancel does not check it.
+		const {jobs} = await loadOwnJob(ctx, login, args.job_id);
+		const record = await jobs.cancel(args.job_id);
+		if (!record) throw new ToolError(JOB_NOT_FOUND); // it expired in between
 		return ok(publicJob(record));
 	});
 }
