@@ -330,6 +330,8 @@ function publicJob(record: JobRecord) {
 			return {...base, next: 'Running. Check again in a few seconds.'};
 		case 'done':
 			return {...base, report_id: record.reportId, next: 'Call get_report (or report_card) with report_id. The report expires 24 hours after it was created.'};
+		case 'cancelled':
+			return {...base, next: 'Cancelled. Nothing more will run for this job.'};
 		case 'failed':
 			return {...base, error: record.error, next: 'Nothing more will run for this job. If the cause is in the request, fix it; otherwise queue a new run later.'};
 	}
