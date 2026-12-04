@@ -9,11 +9,12 @@ import type {ContextConfig} from './context_config.js';
  *   queued --alarm--> running --ok--> done
  *                        |--transient error, attempts left--> queued (retry alarm)
  *                        |--permanent error or no attempts left--> failed
+ *   queued/running --cancel--> cancelled
  *
- * done/failed records are deleted 24 h after they finish, like reports.
+ * done/failed/cancelled records are deleted 24 h after they finish, like reports.
  */
 
-export type JobStatus = 'queued' | 'running' | 'done' | 'failed';
+export type JobStatus = 'queued' | 'running' | 'done' | 'failed' | 'cancelled';
 
 /** Execution attempts per job (the first one included). */
 export const MAX_JOB_ATTEMPTS = 3;
@@ -80,6 +81,8 @@ export interface JobRunner {
 
 const KEY = 'job';
 
+const isFinished = (status: JobStatus) => status === 'done' || status === 'failed' || status === 'cancelled';
+
 export class JobMachine {
 	constructor(
 		private readonly storage: JobStorage,
@@ -105,10 +108,23 @@ export class JobMachine {
 		return record;
 	}
 
+	/**
+	 * Cancels a job that has not finished; its pending alarm becomes the cleanup
+	 * alarm. A finished job (done, failed or already cancelled) is returned unchanged.
+	 */
+	async cancel(): Promise<JobRecord | undefined> {
+		const record = await this.status();
+		if (!record || isFinished(record.status)) return record;
+		record.status = 'cancelled';
+		delete record.lastError;
+		await this.finish(record);
+		return record;
+	}
+
 	async alarm(): Promise<void> {
 		const record = await this.status();
 		if (!record) return;
-		if (record.status === 'done' || record.status === 'failed') {
+		if (isFinished(record.status)) {
 			// Cleanup alarm: the finished record has outlived its 24 h.
 			if (record.expiresAt && this.now() >= Date.parse(record.expiresAt)) await this.storage.deleteAll();
 			return;

@@ -150,4 +150,74 @@ describe('JobMachine', () => {
 		await jobs.runDueAlarms(JOB_TTL_MS);
 		expect(await jobs.status(s.jobId)).toBeUndefined();
 	});
+
+	it('cancelling a queued job (also one waiting for a retry) marks it cancelled and schedules its cleanup', async () => {
+		const {calls, execute} = scripted({ok: false, retryable: true, message: 'RPC down'});
+		const jobs = new MemoryJobRunner(execute);
+		const fresh = spec();
+		await jobs.start(fresh);
+		const cancelled = await jobs.machine(fresh.jobId).cancel();
+		expect(cancelled).toMatchObject({status: 'cancelled', attempts: 0});
+		expect(await jobs.status(fresh.jobId)).toEqual(cancelled);
+		expect(Date.parse(cancelled!.expiresAt!) - jobs.clock).toBe(JOB_TTL_MS);
+		expect(jobs.storage(fresh.jobId).alarmAt).toBe(Date.parse(cancelled!.expiresAt!));
+		expect(calls).toHaveLength(0);
+
+		const retrying = spec();
+		await jobs.start(retrying);
+		await jobs.runDueAlarms(0);
+		expect(await jobs.status(retrying.jobId)).toMatchObject({status: 'queued', attempts: 1, lastError: 'RPC down'});
+		const stopped = await jobs.machine(retrying.jobId).cancel();
+		expect(stopped).toMatchObject({status: 'cancelled', attempts: 1});
+		expect(stopped!.lastError).toBeUndefined();
+		await jobs.runDueAlarms(RETRY_DELAYS_MS[0]);
+		expect(await jobs.status(retrying.jobId)).toEqual(stopped);
+		expect(calls).toHaveLength(1);
+	});
+
+	it('cancelling a finished job (done, failed or cancelled) does not change it', async () => {
+		const jobs = new MemoryJobRunner(scripted({ok: true, reportId: 'kyf-6'}, {ok: false, retryable: false, message: 'nope'}).execute);
+		const done = spec();
+		await jobs.start(done);
+		await jobs.runDueAlarms(0);
+		const failed = spec();
+		await jobs.start(failed);
+		await jobs.runDueAlarms(0);
+		const cancelled = spec();
+		await jobs.start(cancelled);
+		await jobs.machine(cancelled.jobId).cancel();
+
+		for (const [s, status] of [[done, 'done'], [failed, 'failed'], [cancelled, 'cancelled']] as const) {
+			const before = structuredClone((await jobs.status(s.jobId))!);
+			const alarmAt = jobs.storage(s.jobId).alarmAt;
+			expect(before.status).toBe(status);
+			jobs.clock += 1000;
+			expect(await jobs.machine(s.jobId).cancel()).toEqual(before);
+			expect(await jobs.status(s.jobId)).toEqual(before);
+			expect(jobs.storage(s.jobId).alarmAt).toBe(alarmAt);
+		}
+	});
+
+	it('an alarm after cancel never runs the job; it only deletes the record once the 24 h are over', async () => {
+		const {calls, execute} = scripted();
+		const jobs = new MemoryJobRunner(execute);
+		const s = spec();
+		await jobs.start(s);
+		const cancelled = await jobs.machine(s.jobId).cancel();
+
+		await jobs.machine(s.jobId).alarm(); // e.g. the start alarm was already being delivered
+		expect(await jobs.status(s.jobId)).toEqual(cancelled);
+		await jobs.runDueAlarms(JOB_TTL_MS - 1);
+		expect(await jobs.status(s.jobId)).toEqual(cancelled);
+		await jobs.runDueAlarms(JOB_TTL_MS);
+		expect(await jobs.status(s.jobId)).toBeUndefined();
+		expect(calls).toHaveLength(0);
+	});
+
+	it('cancelling a job that does not exist returns undefined and stores nothing', async () => {
+		const jobs = new MemoryJobRunner(scripted().execute);
+		const id = spec().jobId;
+		expect(await jobs.machine(id).cancel()).toBeUndefined();
+		expect(await jobs.status(id)).toBeUndefined();
+	});
 });
