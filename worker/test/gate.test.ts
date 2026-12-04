@@ -1,7 +1,7 @@
 import {readFileSync} from 'node:fs';
 import {rpc as SorobanRpc, StrKey} from '@stellar/stellar-sdk';
 import {afterEach, describe, expect, it, vi} from 'vitest';
-import {runFuzz} from '../src/core/fuzz_runner.js';
+import {incompleteCauses, runFuzz} from '../src/core/fuzz_runner.js';
 import {evaluateGate, type GateInput} from '../src/core/gate.js';
 import {scanWasmBytes} from '../src/core/scanner.js';
 
@@ -18,8 +18,9 @@ const invocation = (functionName: string, vectorName: string, signal: Signal) =>
 const run = (over: Partial<GateInput> = {}): GateInput => ({
 	findings: [],
 	invocations: [],
-	summary: {noFinding: 6, operationalErrors: 0},
-	execution: {vectorsExecuted: 6, vectorsNotRun: 0},
+	summary: {noFinding: 6},
+	execution: {vectorsExecuted: 6},
+	incomplete: [],
 	...over,
 });
 
@@ -27,14 +28,14 @@ const run = (over: Partial<GateInput> = {}): GateInput => ({
 const vulnerable = run({
 	findings: ['total::ZERO', 'total::ONE', 'total::MAX_U32', 'parts::ZERO'].map(v => finding('share', v, 'supported')),
 	invocations: ['total::ZERO', 'total::ONE', 'total::MAX_U32', 'parts::ZERO'].map(v => invocation('share', v, 'UNCONTROLLED_PANIC')),
-	summary: {noFinding: 2, operationalErrors: 0},
+	summary: {noFinding: 2},
 });
 const compute = ['x::MAX_U32', 'y::ZERO', 'y::MAX_U32'];
 const adminProbe = run({
 	findings: compute.map(v => finding('compute', v, 'inconclusive')),
 	invocations: [...compute.map(v => invocation('compute', v, 'UNEXPECTED_ERROR')), invocation('withdraw_fee', 'UNAUTHORIZED_ADDR_CALL', 'NOT_EVALUATED')],
-	summary: {noFinding: 20, operationalErrors: 0},
-	execution: {vectorsExecuted: 24, vectorsNotRun: 0},
+	summary: {noFinding: 20},
+	execution: {vectorsExecuted: 24},
 });
 
 afterEach(() => vi.restoreAllMocks());
@@ -78,39 +79,85 @@ describe('evaluateGate', () => {
 		expect(evaluateGate(input, {includeHypotheses: true, failOn: 'critical'}).decision).toBe('PASS');
 	});
 
-	it('vectors skipped by the limit, a timeout or an operational error are INCOMPLETE', () => {
-		const cases: Array<Partial<GateInput>> = [
-			{execution: {vectorsExecuted: 6, vectorsNotRun: 2}},
-			{invocations: [invocation('f', 'v', 'TIMEOUT')]},
-			{summary: {noFinding: 5, operationalErrors: 1}},
-		];
-		for (const over of cases) {
-			const gate = evaluateGate(run(over));
-			expect(gate.decision).toBe('INCOMPLETE');
-			expect(gate.incomplete).toHaveLength(1);
+	it('says authorization was not evaluated only for access vectors', () => {
+		const statement = (...names: string[]) => evaluateGate(run({invocations: names.map(v => invocation('f', v, 'NOT_EVALUATED'))})).statement;
+		for (const name of ['UNAUTHORIZED_CALL', 'REINIT_ATTACK', 'SELF_CALL_ATTACK', 'UNAUTHORIZED_ADDR_CALL']) {
+			expect(statement(name)).toContain('Authorization was not evaluated');
+			expect(statement(name)).not.toContain('Some vectors were not evaluated');
 		}
+
+		expect(statement('amount::ONE')).toContain('Some vectors were not evaluated (1)');
+		expect(statement('amount::ONE')).not.toContain('Authorization');
+		expect(statement('amount::ONE', 'UNAUTHORIZED_CALL')).toMatch(/whether 1 access vector.*Some vectors were not evaluated \(1\)/);
 	});
 
 	it('FAIL wins over INCOMPLETE, and the incomplete reasons are still listed', () => {
-		const gate = evaluateGate({...vulnerable, execution: {vectorsExecuted: 6, vectorsNotRun: 3}});
+		const gate = evaluateGate({...vulnerable, incomplete: ['3 vector(s) skipped by the run limit']});
 		expect(gate.decision).toBe('FAIL');
-		expect(gate.incomplete).toEqual(['3 vector(s) skipped by the simulation limit']);
+		expect(gate.incomplete).toEqual(['3 vector(s) skipped by the run limit']);
 		expect(gate.statement).toContain('The run is incomplete');
 	});
 });
 
 describe('runFuzz gate', () => {
-	it('adds gate to the report and leaves verdict as it was', async () => {
-		vi.spyOn(SorobanRpc.Server.prototype, 'simulateTransaction').mockImplementation((async () => ({_parsed: true, id: '1', latestLedger: 1, events: [], result: {auth: [], retval: undefined}})) as never);
-		const wasm = new Uint8Array(readFileSync(new URL('./fixtures/broken_access_control.wasm', import.meta.url)));
-		const scan = await scanWasmBytes(StrKey.encodeContract(Buffer.alloc(32, 7)), wasm);
-		const report = await runFuzz(scan, {maxVectors: 50, subrequestBudget: 1000, seed: 7}, 'kyf-20261204T000000Z-0123456789ab');
-		expect(report.verdict).toBe('no findings in this run');
-		expect(report.gate).toMatchObject({decision: 'PASS', failOn: 'medium'});
-		expect(report.gate.notEvaluated).toHaveLength(report.summary.notEvaluated);
-		expect(report.summary.notEvaluated).toBeGreaterThan(0);
+	// Functions: get_value(), set_admin_value(admin, value), secure_set_admin_value(admin, value).
+	const wasm = new Uint8Array(readFileSync(new URL('./fixtures/broken_access_control.wasm', import.meta.url)));
+	const scan = () => scanWasmBytes(StrKey.encodeContract(Buffer.alloc(32, 7)), wasm);
+	const fuzz = async (maxVectors = 50, target?: Awaited<ReturnType<typeof scan>>) =>
+		runFuzz(target ?? (await scan()), {maxVectors, subrequestBudget: 1000, seed: 7}, 'kyf-20261204T000000Z-0123456789ab');
+	const answer = (extra: object) =>
+		vi
+			.spyOn(SorobanRpc.Server.prototype, 'simulateTransaction')
+			.mockImplementation((async () => ({_parsed: true, id: '1', latestLedger: 1, events: [], ...extra})) as never);
+	const accepted = () => answer({result: {auth: [], retval: undefined}});
 
-		const capped = await runFuzz(scan, {maxVectors: 1, subrequestBudget: 1000, seed: 7}, 'kyf-20261204T000000Z-0123456789ab');
-		expect(capped.gate.decision).toBe('INCOMPLETE');
+	it('adds gate, leaves verdict as it was; SECURE and NOT_EVALUATED vectors are not incomplete', async () => {
+		accepted();
+		const report = await fuzz();
+		expect(report.verdict).toBe('no findings in this run');
+		expect(report.summary.noFinding).toBeGreaterThan(0);
+		expect(report.summary.notEvaluated).toBeGreaterThan(0);
+		expect(report.gate).toMatchObject({decision: 'PASS', failOn: 'medium', incomplete: []});
+		expect(report.gate.notEvaluated).toHaveLength(report.summary.notEvaluated);
+		expect(report.gate.statement).toContain('Authorization was not evaluated');
+	});
+
+	it('inconclusive findings are not incomplete', async () => {
+		answer({error: 'HostError: Error(Storage, MissingValue)'});
+		const report = await fuzz();
+		expect(report.summary.byStatus.inconclusive).toBeGreaterThan(0);
+		expect(report.gate).toMatchObject({decision: 'PASS', incomplete: []});
+	});
+
+	it('cause: vectors skipped by the run limit', async () => {
+		accepted();
+		const report = await fuzz(1);
+		expect(report.gate.decision).toBe('INCOMPLETE');
+		expect(report.gate.incomplete).toEqual([`${report.execution.vectorsNotRun} vector(s) skipped by the run limit`]);
+	});
+
+	it('cause: timeout', () => {
+		// The simulation router never returns TIMEOUT today, so this cause is checked on the function itself.
+		const incomplete = incompleteCauses({vectorsExecuted: 6, skippedByLimit: 0, timedOut: 2, operationalErrors: 0});
+		expect(incomplete).toEqual(['2 vector(s) timed out']);
+		expect(evaluateGate(run({incomplete})).decision).toBe('INCOMPLETE');
+	});
+
+	it('cause: operational error', async () => {
+		vi.spyOn(SorobanRpc.Server.prototype, 'simulateTransaction').mockImplementation((async () => {
+			throw new Error('network down');
+		}) as never);
+		const report = await fuzz();
+		expect(report.gate.decision).toBe('INCOMPLETE');
+		expect(report.gate.incomplete).toEqual([`${report.summary.operationalErrors} operational error(s)`]);
+	});
+
+	it('cause: no vector was executed, and the statement says 0', async () => {
+		const full = await scan();
+		const report = await fuzz(50, {...full, functions: full.functions.filter(f => f.name === 'get_value')});
+		expect(report.execution.vectorsExecuted).toBe(0);
+		expect(report.gate.decision).toBe('INCOMPLETE');
+		expect(report.gate.incomplete).toEqual(['no vector was executed']);
+		expect(report.gate.statement).toContain('0 vector(s) executed');
 	});
 });

@@ -98,6 +98,16 @@ interface Row {
 	inputs: InputProvenance[];
 }
 
+/** What makes a run incomplete. NOT_EVALUATED, inconclusive and SECURE vectors never do. */
+export function incompleteCauses(run: {vectorsExecuted: number; skippedByLimit: number; timedOut: number; operationalErrors: number}): string[] {
+	const causes: string[] = [];
+	if (run.skippedByLimit > 0) causes.push(`${run.skippedByLimit} vector(s) skipped by the run limit`);
+	if (run.timedOut > 0) causes.push(`${run.timedOut} vector(s) timed out`);
+	if (run.operationalErrors > 0) causes.push(`${run.operationalErrors} operational error(s)`);
+	if (run.vectorsExecuted === 0) causes.push('no vector was executed');
+	return causes;
+}
+
 export async function runFuzz(scan: ScanResult, options: FuzzOptions, reportId: string, now: Date = new Date()) {
 	const allowed = simulationAllowance(options.maxVectors, options.subrequestBudget);
 	const server = new BudgetedServer(TESTNET_RPC_URL, allowed);
@@ -238,7 +248,13 @@ export async function runFuzz(scan: ScanResult, options: FuzzOptions, reportId: 
 		provenance: auditProvenance(executed.map(toAudit), refused.map(toAudit), operational.length),
 		disclaimer: DISCLAIMER,
 	};
-	return {...report, gate: evaluateGate(report)};
+	const incomplete = incompleteCauses({
+		vectorsExecuted: server.simulationsRun,
+		skippedByLimit: server.simulationsSkipped,
+		timedOut: invocations.filter(i => i.signal === 'TIMEOUT').length,
+		operationalErrors: report.summary.operationalErrors,
+	});
+	return {...report, gate: evaluateGate({...report, incomplete})};
 }
 
 export type FuzzReport = Awaited<ReturnType<typeof runFuzz>>;

@@ -6,6 +6,9 @@ type Status = 'supported' | 'hypothesis' | 'inconclusive';
 
 export const DEFAULT_FAIL_ON: FailOn = 'medium';
 
+/** The vector names of fuzzer_access.ts, the ones that test who is allowed to call. */
+const ACCESS_VECTORS = new Set(['UNAUTHORIZED_CALL', 'REINIT_ATTACK', 'SELF_CALL_ATTACK', 'UNAUTHORIZED_ADDR_CALL']);
+
 const RANK: Record<FailOn, number> = {info: 0, low: 1, medium: 2, high: 3, critical: 4};
 
 export interface GateSettings {
@@ -30,16 +33,18 @@ interface GateFinding extends VectorRef {
 export interface GateInput {
 	findings: GateFinding[];
 	invocations: Array<VectorRef & {signal: VulnerabilitySignal | 'OPERATIONAL_ERROR'}>;
-	summary: {noFinding: number; operationalErrors: number};
-	execution: {vectorsExecuted: number; vectorsNotRun: number};
+	summary: {noFinding: number};
+	execution: {vectorsExecuted: number};
+	/** Why the run is incomplete, worked out by the runner (incompleteCauses); empty when it is complete. */
+	incomplete: string[];
 }
 
 const ref = ({functionName, vectorName}: VectorRef): VectorRef => ({functionName, vectorName});
 const pick = ({functionName, vectorName, severity, status}: GateFinding): GateFinding => ({functionName, vectorName, severity, status});
 
 /**
- * FAIL: a counted finding reaches failOn. Otherwise INCOMPLETE: vectors were
- * skipped (limit or timeout) or something failed operationally. Otherwise PASS.
+ * FAIL: a counted finding reaches failOn. Otherwise INCOMPLETE: the runner gave
+ * at least one cause. Otherwise PASS.
  * NOT_EVALUATED is how simulation works, so it is listed but never changes the
  * decision. Unlike the CLI, inconclusive findings do not make a run incomplete.
  */
@@ -54,11 +59,7 @@ export function evaluateGate(input: GateInput, settings: GateSettings = {}) {
 	const belowGate = input.findings.filter(f => !fails(f)).map(pick);
 	const notEvaluated = input.invocations.filter(i => i.signal === 'NOT_EVALUATED').map(ref);
 
-	const incomplete: string[] = [];
-	if (input.execution.vectorsNotRun > 0) incomplete.push(`${input.execution.vectorsNotRun} vector(s) skipped by the simulation limit`);
-	const timedOut = input.invocations.filter(i => i.signal === 'TIMEOUT').length;
-	if (timedOut > 0) incomplete.push(`${timedOut} vector(s) timed out`);
-	if (input.summary.operationalErrors > 0) incomplete.push(`${input.summary.operationalErrors} operational error(s)`);
+	const {incomplete} = input;
 
 	const decision: GateDecision = failing.length > 0 ? 'FAIL' : incomplete.length > 0 ? 'INCOMPLETE' : 'PASS';
 
@@ -69,9 +70,10 @@ export function evaluateGate(input: GateInput, settings: GateSettings = {}) {
 	];
 	if (belowGate.length > 0) sentences.push(`${belowGate.length} finding(s) do not count against this gate.`);
 	if (incomplete.length > 0) sentences.push(`The run is incomplete: ${incomplete.join('; ')}.`);
-	if (notEvaluated.length > 0) {
-		sentences.push(`Authorization was not evaluated: a simulation cannot show whether ${notEvaluated.length} access vector(s) would be rejected.`);
-	}
+	const access = notEvaluated.filter(v => ACCESS_VECTORS.has(v.vectorName)).length;
+	if (access > 0) sentences.push(`Authorization was not evaluated: a simulation cannot show whether ${access} access vector(s) would be rejected.`);
+	const other = notEvaluated.length - access;
+	if (other > 0) sentences.push(`Some vectors were not evaluated (${other}).`);
 
 	return {
 		decision,
