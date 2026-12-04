@@ -6,7 +6,7 @@ import {fuzzFeeVectors} from './fuzzer_fee.js';
 import {fuzzLiquidityVectors} from './fuzzer_liquidity.js';
 import {fuzzMathVectors} from './fuzzer_math.js';
 import type {FuzzResult, FuzzTarget} from './fuzzer_math.js';
-import {evaluateGate} from './gate.js';
+import {evaluateGate, NO_VECTOR_CAUSE} from './gate.js';
 import {HARD_MAX_VECTORS} from './guards.js';
 import {TESTNET_RPC_URL} from './network.js';
 import {auditProvenance} from './provenance.js';
@@ -104,7 +104,7 @@ export function incompleteCauses(run: {vectorsExecuted: number; skippedByLimit: 
 	if (run.skippedByLimit > 0) causes.push(`${run.skippedByLimit} vector(s) skipped by the run limit`);
 	if (run.timedOut > 0) causes.push(`${run.timedOut} vector(s) timed out`);
 	if (run.operationalErrors > 0) causes.push(`${run.operationalErrors} operational error(s)`);
-	if (run.vectorsExecuted === 0) causes.push('no vector was executed');
+	if (run.vectorsExecuted === 0) causes.push(NO_VECTOR_CAUSE);
 	return causes;
 }
 

@@ -10,6 +10,9 @@ export const DEFAULT_FAIL_ON: FailOn = 'medium';
 /** The vector names of fuzzer_access.ts, the ones that test who is allowed to call. */
 const ACCESS_VECTORS = new Set(['UNAUTHORIZED_CALL', 'REINIT_ATTACK', 'SELF_CALL_ATTACK', 'UNAUTHORIZED_ADDR_CALL']);
 
+/** The incomplete cause of a run that executed nothing. */
+export const NO_VECTOR_CAUSE = 'no vector was executed';
+
 const RANK: Record<FailOn, number> = {info: 0, low: 1, medium: 2, high: 3, critical: 4};
 
 export interface GateSettings {
@@ -67,10 +70,14 @@ export function evaluateGate(input: GateInput, settings: GateSettings = {}) {
 	// "No finding in this run" is all a vector without a finding shows: never worded as protection.
 	const sentences = [
 		`${decision}: ${failing.length} finding(s) count against fail_on ${failOn}.`,
-		`${input.execution.vectorsExecuted} vector(s) executed, ${input.summary.noFinding} with no finding in this run.`,
+		input.execution.vectorsExecuted === 0
+			? '0 vector(s) executed.'
+			: `${input.execution.vectorsExecuted} vector(s) executed, ${input.summary.noFinding} with no finding in this run.`,
 	];
 	if (belowGate.length > 0) sentences.push(`${belowGate.length} finding(s) do not count against this gate.`);
-	if (incomplete.length > 0) sentences.push(`The run is incomplete: ${incomplete.join('; ')}.`);
+	// "0 vector(s) executed" above already says it: the statement does not repeat that cause.
+	const causes = incomplete.filter(c => c !== NO_VECTOR_CAUSE);
+	if (causes.length > 0) sentences.push(`The run is incomplete: ${causes.join('; ')}.`);
 	const access = notEvaluated.filter(v => ACCESS_VECTORS.has(v.vectorName)).length;
 	if (access > 0) sentences.push(`Authorization was not evaluated: a simulation cannot show whether ${access} access vector(s) would be rejected.`);
 	const other = notEvaluated.length - access;

@@ -3,6 +3,7 @@
  * Everything shown comes from the report; nothing is estimated or rounded.
  * The official logo file is passed in by the caller (bundled in the Worker).
  */
+import {NO_VECTOR_CAUSE} from './gate.js';
 
 export const CARD_WIDTH = 1200;
 export const CARD_HEIGHT = 630;
@@ -25,6 +26,16 @@ export interface CardFinding {
 	vectorName: string;
 }
 
+/** Entries of each gate list drawn on the image; the text twin carries all of them. */
+const GATE_ITEMS_SHOWN = 3;
+
+export interface CardGate {
+	decision: 'PASS' | 'FAIL' | 'INCOMPLETE';
+	statement: string;
+	/** Only the lists that have something. */
+	lists: Array<{title: string; items: string[]}>;
+}
+
 export interface CardModel {
 	kind: 'scan' | 'fuzz';
 	title: string;
@@ -39,6 +50,8 @@ export interface CardModel {
 	moreFindings: number;
 	notEvaluated: string;
 	functionsLine?: string;
+	/** Absent for scan reports and for fuzz reports stored before gate existed. */
+	gate?: CardGate;
 }
 
 const isObj = (v: unknown): v is Record<string, any> => typeof v === 'object' && v !== null;
@@ -56,6 +69,22 @@ export function formatDate(iso: string): string {
 }
 
 const thousands = (n: number) => n.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+
+function buildGate(gate: unknown, vectorsExecuted: number): CardGate | undefined {
+	if (!isObj(gate)) return undefined;
+	const decision = (['PASS', 'FAIL', 'INCOMPLETE'] as const).find(d => d === gate.decision);
+	if (!decision) return undefined;
+	const list = (value: unknown): any[] => (Array.isArray(value) ? value : []);
+	const finding = (f: any) => `${str(f.severity)} · ${str(f.status)} · ${str(f.functionName)} · ${str(f.vectorName)}`;
+	const lists = [
+		{title: 'FAILING', items: list(gate.failing).map(finding)},
+		{title: 'NOT COUNTED', items: list(gate.notCounted).map(finding)},
+		{title: 'NOT EVALUATED', items: list(gate.notEvaluated).map((v: any) => `${str(v.functionName)} · ${str(v.vectorName)}`)},
+		// With nothing executed the statement already says so: that cause is not shown a second time.
+		{title: 'INCOMPLETE', items: list(gate.incomplete).map(str).filter(c => !(vectorsExecuted === 0 && c === NO_VECTOR_CAUSE))},
+	];
+	return {decision, statement: str(gate.statement), lists: lists.filter(l => l.items.length > 0)};
+}
 
 /** Builds the card model from a stored report. Throws on an unknown shape. */
 export function buildCardModel(report: unknown): CardModel {
@@ -87,8 +116,10 @@ export function buildCardModel(report: unknown): CardModel {
 		const parts = [];
 		if (num(s.notEvaluated) > 0) parts.push(`authorization checks (${num(s.notEvaluated)} vectors)`);
 		if (notRunSeq) parts.push('stateful call sequences');
+		const gate = buildGate(report.gate, num(e.vectorsExecuted));
 		return {
 			...base,
+			...(gate ? {gate} : {}),
 			kind: 'fuzz',
 			title: 'FUZZ REPORT',
 			mode: str(report.mode) === 'simulate' ? 'simulation' : str(report.mode),
@@ -147,6 +178,11 @@ export function cardText(m: CardModel): string {
 		if (m.moreFindings > 0) lines.push(`+${m.moreFindings} more`);
 	}
 
+	if (m.gate) {
+		lines.push('', `Gate: ${m.gate.decision}`, m.gate.statement);
+		for (const l of m.gate.lists) lines.push(`${l.title}:`, ...l.items.map(item => `- ${item}`));
+	}
+
 	lines.push('', m.notEvaluated, DISCLAIMER);
 	return lines.join('\n');
 }
@@ -169,17 +205,63 @@ export function placeLogo(logoSvg: string, x: number, y: number, size: number): 
 	return doc.replace(open[0], `<svg${attrs} x="${x}" y="${y}" width="${size}" height="${size}">`);
 }
 
+/** Word wrap for the monospace font: nothing is cut, a word longer than a line is split. */
+function wrap(s: string, max: number): string[] {
+	const lines: string[] = [];
+	let line = '';
+	for (const word of s.split(' ').flatMap(w => w.match(new RegExp(`.{1,${max}}`, 'g')) ?? [])) {
+		if (line && line.length + 1 + word.length > max) {
+			lines.push(line);
+			line = word;
+		} else {
+			line = line ? `${line} ${word}` : word;
+		}
+	}
+
+	if (line) lines.push(line);
+	return lines;
+}
+
+/** The gate section, drawn from `top` down. `height` is what it adds to the card. */
+function gateSection(gate: CardGate, top: number): {parts: string[]; height: number} {
+	const parts = [`<line x1="48" y1="${top}" x2="${CARD_WIDTH - 48}" y2="${top}" stroke="${PURPLE}" stroke-opacity="0.5"/>`];
+	let y = top + 40;
+	parts.push(text(48, y, 28, gate.decision === 'PASS' ? TEXT : GOLD, `GATE: ${gate.decision}`, 'font-weight="500"'));
+	for (const line of wrap(gate.statement, 100)) {
+		y += 28;
+		parts.push(text(48, y, 18, TEXT, line));
+	}
+
+	for (const l of gate.lists) {
+		y += 38;
+		parts.push(text(48, y, 15, MUTED, `${l.title} (${l.items.length})`, 'letter-spacing="2"'));
+		for (const item of l.items.slice(0, GATE_ITEMS_SHOWN)) {
+			y += 28;
+			parts.push(text(48, y, 18, TEXT, fit(item, 100)));
+		}
+
+		if (l.items.length > GATE_ITEMS_SHOWN) {
+			y += 28;
+			parts.push(text(48, y, 18, GOLD, `+${l.items.length - GATE_ITEMS_SHOWN} more`));
+		}
+	}
+
+	return {parts, height: y + 28 - top};
+}
+
 export interface CardBrand {
 	/** Official logo file contents (a complete, square <svg> document), or null to use the text wordmark only. */
 	logoSvg: string | null;
 }
 
-/** Pure: report model -> SVG string (1200x630). */
+/** Pure: report model -> SVG string, 1200x630; a card with a gate is taller by the gate section. */
 export function buildCardSvg(m: CardModel, brand: CardBrand = {logoSvg: null}): string {
+	const gate = m.gate ? gateSection(m.gate, 540) : {parts: [], height: 0};
+	const height = CARD_HEIGHT + gate.height;
 	const out: string[] = [];
-	out.push(`<svg xmlns="http://www.w3.org/2000/svg" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" viewBox="0 0 ${CARD_WIDTH} ${CARD_HEIGHT}">`);
-	out.push(`<rect width="${CARD_WIDTH}" height="${CARD_HEIGHT}" fill="${INK}"/>`);
-	out.push(`<rect x="12" y="12" width="${CARD_WIDTH - 24}" height="${CARD_HEIGHT - 24}" rx="10" fill="none" stroke="${PURPLE}" stroke-opacity="0.55" stroke-width="2"/>`);
+	out.push(`<svg xmlns="http://www.w3.org/2000/svg" width="${CARD_WIDTH}" height="${height}" viewBox="0 0 ${CARD_WIDTH} ${height}">`);
+	out.push(`<rect width="${CARD_WIDTH}" height="${height}" fill="${INK}"/>`);
+	out.push(`<rect x="12" y="12" width="${CARD_WIDTH - 24}" height="${height - 24}" rx="10" fill="none" stroke="${PURPLE}" stroke-opacity="0.55" stroke-width="2"/>`);
 
 	// Header: logo + wordmark + tagline on the left, report chips on the right.
 	if (brand.logoSvg) {
@@ -240,10 +322,13 @@ export function buildCardSvg(m: CardModel, brand: CardBrand = {logoSvg: null}): 
 		}
 	}
 
+	out.push(...gate.parts);
+
 	// Footer: what was not evaluated + disclaimer.
-	out.push(`<line x1="48" y1="540" x2="${CARD_WIDTH - 48}" y2="540" stroke="${PURPLE}" stroke-opacity="0.5"/>`);
-	out.push(text(48, 574, 18, TEXT, fit(m.notEvaluated, 96)));
-	out.push(text(48, 602, 17, MUTED, DISCLAIMER));
+	const footer = 540 + gate.height;
+	out.push(`<line x1="48" y1="${footer}" x2="${CARD_WIDTH - 48}" y2="${footer}" stroke="${PURPLE}" stroke-opacity="0.5"/>`);
+	out.push(text(48, footer + 34, 18, TEXT, fit(m.notEvaluated, 96)));
+	out.push(text(48, footer + 62, 17, MUTED, DISCLAIMER));
 	out.push('</svg>');
 	return out.join('\n');
 }

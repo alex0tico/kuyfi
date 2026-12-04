@@ -158,6 +158,7 @@ describe('runFuzz gate', () => {
 		expect(report.execution.vectorsExecuted).toBe(0);
 		expect(report.gate.decision).toBe('INCOMPLETE');
 		expect(report.gate.incomplete).toEqual(['no vector was executed']);
-		expect(report.gate.statement).toContain('0 vector(s) executed');
+		expect(report.gate.statement.match(/0 vector\(s\) executed/g)).toHaveLength(1);
+		expect(report.gate.statement).not.toContain('no vector was executed');
 	});
 });

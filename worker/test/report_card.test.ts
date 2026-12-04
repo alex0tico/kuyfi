@@ -2,6 +2,7 @@ import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import {describe, expect, it} from 'vitest';
 import {renderPng} from '../src/core/card_png.js';
+import {evaluateGate, NO_VECTOR_CAUSE, type GateInput} from '../src/core/gate.js';
 import {abbreviateContract, buildCardModel, buildCardSvg, cardText, CARD_HEIGHT, CARD_WIDTH, formatDate, placeLogo} from '../src/core/report_card.js';
 
 const require = createRequire(import.meta.url);
@@ -132,6 +133,103 @@ describe('report card SVG', () => {
 
 	it('rejects a logo that is not an SVG document', () => {
 		expect(() => placeLogo('<html/>', 0, 0, 72)).toThrow();
+	});
+});
+
+describe('report card gate', () => {
+	type Finding = GateInput['findings'][number];
+	const finding = (vectorName: string, status: Finding['status']): Finding => ({functionName: 'compute', vectorName, status, severity: 'MEDIUM'});
+	/** A stored report with the gate that evaluateGate builds for these results. */
+	const withGate = (over: Partial<GateInput> = {}) => {
+		const input: GateInput = {findings: [], invocations: [], summary: {noFinding: 14}, execution: {vectorsExecuted: 16}, incomplete: [], ...over};
+		return {...fuzzClean, execution: {...fuzzClean.execution, ...input.execution}, gate: evaluateGate(input)};
+	};
+	const access = {functionName: 'withdraw_fee', vectorName: 'UNAUTHORIZED_ADDR_CALL', signal: 'NOT_EVALUATED' as const};
+	const everything = withGate({
+		findings: [finding('total::ZERO', 'supported'), finding('x::MAX_U32', 'inconclusive')],
+		invocations: [access],
+		incomplete: ['2 operational error(s)'],
+	});
+	const render = (report: object) => {
+		const m = buildCardModel(report);
+		return {m, text: cardText(m), svg: buildCardSvg(m)};
+	};
+	const svgHeight = (svg: string) => Number(/^<svg[^>]* height="(\d+)"/.exec(svg)![1]);
+	const visible = (svg: string) => [...svg.matchAll(/<text[^>]*>([^<]*)<\/text>/g)].map(t => t[1]).join(' ');
+
+	it('shows the decision, the whole statement and the four lists, leaving verdict as it was', () => {
+		const {m, text, svg} = render(everything);
+		expect(m.verdict).toBe('no findings in this run');
+		expect(m.gate!.decision).toBe('FAIL');
+		for (const out of [text, visible(svg)]) {
+			expect(out).toContain('FAIL');
+			expect(out).toContain(everything.gate.statement);
+			for (const title of ['FAILING', 'NOT COUNTED', 'NOT EVALUATED', 'INCOMPLETE']) expect(out).toContain(title);
+			expect(out).toContain('MEDIUM · supported · compute · total::ZERO');
+			expect(out).toContain('MEDIUM · inconclusive · compute · x::MAX_U32');
+			expect(out).toContain('withdraw_fee · UNAUTHORIZED_ADDR_CALL');
+			expect(out).toContain('2 operational error(s)');
+		}
+
+		expect(svgHeight(svg)).toBeGreaterThan(CARD_HEIGHT);
+	});
+
+	it('leaves empty lists out', () => {
+		const {m, text} = render(withGate());
+		expect(m.gate).toMatchObject({decision: 'PASS', lists: []});
+		expect(text).toContain('Gate: PASS');
+		expect(text).not.toMatch(/FAILING|NOT COUNTED|INCOMPLETE:/);
+	});
+
+	it('words no finding as no finding in this run, never as protection, and says authorization was not evaluated', () => {
+		const {text, svg} = render(withGate({invocations: [access]}));
+		for (const out of [text, visible(svg)]) {
+			expect(out).toContain('14 with no finding in this run');
+			expect(out).toContain('Authorization was not evaluated');
+			expect(out).not.toMatch(/\bsecure\b|protected|\bsafe\b/i);
+		}
+
+		expect(render(withGate()).text).not.toContain('Authorization was not evaluated');
+	});
+
+	it('with nothing executed, says 0 vectors were executed once', () => {
+		const report = withGate({summary: {noFinding: 0}, execution: {vectorsExecuted: 0}, incomplete: [NO_VECTOR_CAUSE]});
+		expect(report.gate.incomplete).toEqual([NO_VECTOR_CAUSE]); // the report keeps the cause
+		const {m, text, svg} = render(report);
+		expect(m.gate).toMatchObject({decision: 'INCOMPLETE', lists: []});
+		for (const out of [text, visible(svg)]) {
+			expect(out.match(/0 vector\(s\) executed/g)).toHaveLength(1);
+			expect(out).not.toContain(NO_VECTOR_CAUSE);
+			expect(out).not.toContain('with no finding');
+		}
+	});
+
+	it('draws 3 entries per list and "+N more"; the text keeps them all', () => {
+		const findings = ['a', 'b', 'c', 'd', 'e'].map(v => finding(`v::${v}`, 'supported'));
+		const {text, svg} = render(withGate({findings}));
+		expect(visible(svg)).toContain('FAILING (5)');
+		expect(visible(svg)).not.toContain('compute · v::d');
+		expect(visible(svg)).toContain('+2 more');
+		expect(text).toContain('compute · v::e');
+	});
+
+	it('escapes markup in the gate', () => {
+		const {svg} = render(withGate({incomplete: ['<script>']}));
+		expect(svg).not.toContain('<script>');
+	});
+
+	it('a report without gate is drawn as before', () => {
+		const {m, svg} = render(fuzzClean);
+		expect(m.gate).toBeUndefined();
+		expect(svgHeight(svg)).toBe(CARD_HEIGHT);
+		expect(svg).not.toContain('GATE');
+	});
+
+	it('renders a PNG of the card\'s own size', async () => {
+		const {svg} = render(everything);
+		const png = await renderPng(svg, deps);
+		const view = new DataView(png.buffer, png.byteOffset, png.byteLength);
+		expect([view.getUint32(16), view.getUint32(20)]).toEqual([CARD_WIDTH, svgHeight(svg)]);
 	});
 });
 
