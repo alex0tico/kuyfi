@@ -11,6 +11,7 @@ import type {FuzzResult, FuzzTarget} from './fuzzer_math.js';
 import {FAMILIES_NOTE, familyCoverage} from './family_coverage.js';
 import type {VectorTally} from './family_coverage.js';
 import {evaluateGate, NO_VECTOR_CAUSE} from './gate.js';
+import {groupFindings} from './grouped_findings.js';
 import {containsSecretKey, HARD_MAX_VECTORS} from './guards.js';
 import {TESTNET_RPC_URL} from './network.js';
 import {vectorOutcome} from './outcome.js';
@@ -22,6 +23,7 @@ import {SCHEMA_VERSION, TOOL} from './public_scan.js';
 import type {Severity, VulnerabilitySignal} from './result_parser.js';
 import {BudgetedServer, NOT_RUN} from './router.js';
 import type {ScanResult} from './scanner.js';
+import type {DiagnosticTraceAnalysis} from './trace_analyzer.js';
 import type {UdtRegistry} from './udt_registry.js';
 import {Rng, resolveSeed} from './seed.js';
 
@@ -130,6 +132,7 @@ interface Row {
 	args: Array<{name: string; cli: CliArg}>;
 	family: VectorFamily;
 	outcome: VectorOutcome;
+	trace: DiagnosticTraceAnalysis;
 }
 
 /** What makes a run incomplete. NOT_EVALUATED, inconclusive and SECURE vectors never do. */
@@ -197,6 +200,7 @@ export async function runFuzz(scan: ScanResult, options: FuzzOptions, reportId: 
 			args,
 			family: r.family,
 			outcome: vectorOutcome(r.result, scan.errorNames),
+			trace: r.result.evidence.trace,
 		};
 	});
 	// In execution order, so runs can be compared vector by vector, not only by their findings.
@@ -212,19 +216,18 @@ export async function runFuzz(scan: ScanResult, options: FuzzOptions, reportId: 
 	const operational = rows.filter(r => r.raw === 'EXCEPTION');
 	const classified = rows.filter(r => r.raw !== 'EXCEPTION');
 
-	const findings = classified
-		.filter(r => findingStatus(r.signal) !== null)
-		.map((r, i) => ({
-			id: `KYF-${String(i + 1).padStart(3, '0')}`,
-			severity: r.severity,
-			status: findingStatus(r.signal)!,
-			signal: r.signal,
-			functionName: r.functionName,
-			vectorName: r.vectorName,
-			details: r.details,
-			inputs: r.inputs,
-			reproduce: buildReproduce({contractId: scan.contractId, source: keypair.publicKey(), functionName: r.functionName, vectorName: r.vectorName, args: r.args}),
-		}));
+	const flagged = classified.filter(r => findingStatus(r.signal) !== null);
+	const findings = flagged.map((r, i) => ({
+		id: `KYF-${String(i + 1).padStart(3, '0')}`,
+		severity: r.severity,
+		status: findingStatus(r.signal)!,
+		signal: r.signal,
+		functionName: r.functionName,
+		vectorName: r.vectorName,
+		details: r.details,
+		inputs: r.inputs,
+		reproduce: buildReproduce({contractId: scan.contractId, source: keypair.publicKey(), functionName: r.functionName, vectorName: r.vectorName, args: r.args}),
+	}));
 	const byStatus = {supported: 0, hypothesis: 0, inconclusive: 0};
 	for (const f of findings) byStatus[f.status]++;
 	const notEvaluated = classified.filter(r => r.signal === 'NOT_EVALUATED').map(r => ({functionName: r.functionName, vectorName: r.vectorName, details: r.details}));
@@ -287,6 +290,8 @@ export async function runFuzz(scan: ScanResult, options: FuzzOptions, reportId: 
 			operationalErrors: operational.length + operationalErrors.length,
 		},
 		findings,
+		/** The same findings gathered by trace; `findings` stays the full list. */
+		groupedFindings: groupFindings(findings, flagged.map(r => r.trace)),
 		invocations,
 		coverage: {
 			families: familyCoverage(tallies, rows, allowed),
