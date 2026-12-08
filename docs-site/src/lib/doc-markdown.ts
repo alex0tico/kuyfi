@@ -5,7 +5,14 @@
  */
 
 import {
+	MCP_AUTH_STEP,
 	MCP_CLAUDE_CODE,
+	MCP_FIRST_PROMPT,
+	MCP_FIRST_PROMPT_NO_SKILL,
+	MCP_TOKEN_CLAUDE_CODE,
+	MCP_TOKEN_CURSOR,
+	MCP_TOKEN_POINTS,
+	MCP_TOKENS_URL,
 	MCP_CONFIG_CURSOR,
 	MCP_CURSOR_LINK,
 	MCP_LIMITS,
@@ -681,13 +688,15 @@ Simulation only; sign in with GitHub on first connect. Tools: ${MCP_TOOLS.map(t 
 Canonical button target: \`/docs/mcp#connect\`
 
 Status: available (hosted, remote). Server: ${MCP_URL}
-Simulation only — no transactions are sent. Sign in with GitHub the first time you connect.
+Simulation only — no transactions are sent. Sign in with GitHub the first time you connect, or use a personal token.
 
 ## Claude Code
 
 \`\`\`bash
 ${MCP_CLAUDE_CODE}
 \`\`\`
+
+${MCP_AUTH_STEP}
 
 ## Cursor
 
@@ -707,6 +716,20 @@ Or from the terminal:
 
 \`\`\`bash
 ${MCP_VSCODE_CLI}
+\`\`\`
+
+## Token personal
+
+Página de tokens: ${MCP_TOKENS_URL}
+
+${MCP_TOKEN_POINTS.map(point => `- ${point}`).join('\n')}
+
+\`\`\`bash
+${MCP_TOKEN_CLAUDE_CODE}
+\`\`\`
+
+\`\`\`json
+${MCP_TOKEN_CURSOR}
 \`\`\`
 
 ## Tools
@@ -730,6 +753,18 @@ ${MCP_SKILL_INSTALL}
 \`\`\`
 
 ${MCP_SKILL_URL}
+
+## Primer prompt
+
+\`\`\`text
+${MCP_FIRST_PROMPT}
+\`\`\`
+
+Sin la skill:
+
+\`\`\`text
+${MCP_FIRST_PROMPT_NO_SKILL}
+\`\`\`
 
 ## Limits
 

@@ -12,13 +12,15 @@ note: "Plain Markdown for LLMs/agents — NOT MDX (Markdown+JSX)."
 Canonical button target: `/docs/mcp#connect`
 
 Status: available (hosted, remote). Server: https://kuyfi-mcp.alexbnjmnch.workers.dev/mcp
-Simulation only — no transactions are sent. Sign in with GitHub the first time you connect.
+Simulation only — no transactions are sent. Sign in with GitHub the first time you connect, or use a personal token.
 
 ## Claude Code
 
 ```bash
-claude mcp add --transport http kuyfi https://kuyfi-mcp.alexbnjmnch.workers.dev/mcp
+claude mcp add --scope user --transport http kuyfi https://kuyfi-mcp.alexbnjmnch.workers.dev/mcp
 ```
+
+Luego, en Claude Code: /mcp → kuyfi → Authenticate, e inicia sesión con GitHub.
 
 ## Cursor
 
@@ -44,6 +46,32 @@ Or from the terminal:
 
 ```bash
 code --add-mcp '{"name":"kuyfi","type":"http","url":"https://kuyfi-mcp.alexbnjmnch.workers.dev/mcp"}'
+```
+
+## Token personal
+
+Página de tokens: https://kuyfi-mcp.alexbnjmnch.workers.dev/tokens
+
+- Abre la página de tokens en el navegador e inicia sesión con GitHub.
+- Crea un token y cópialo: se muestra una sola vez. Vence en 30 días, puedes tener hasta 5 y revocarlos en la misma página (la revocación puede tardar cerca de un minuto).
+- Envíalo como encabezado Authorization: Bearer <TU_TOKEN>. El token actúa como tú y gasta tu cuota: no lo subas a un repositorio ni lo pegues en un chat.
+
+```bash
+# Si kuyfi ya está agregado: claude mcp remove kuyfi
+claude mcp add --scope user --transport http kuyfi https://kuyfi-mcp.alexbnjmnch.workers.dev/mcp --header "Authorization: Bearer <TU_TOKEN>"
+```
+
+```json
+{
+  "mcpServers": {
+    "kuyfi": {
+      "url": "https://kuyfi-mcp.alexbnjmnch.workers.dev/mcp",
+      "headers": {
+        "Authorization": "Bearer <TU_TOKEN>"
+      }
+    }
+  }
+}
 ```
 
 ## Tools
@@ -100,11 +128,24 @@ cp -r kuyfi-repo/skills/kuyfi-audit ~/.claude/skills/
 
 https://github.com/alex0tico/kuyfi/tree/instawards-3/mcp/skills/kuyfi-audit
 
+## Primer prompt
+
+```text
+/kuyfi-audit <CONTRACT_ID> with seed 2026
+```
+
+Sin la skill:
+
+```text
+Use Kuyfi to fuzz the Testnet contract <CONTRACT_ID> with seed 2026. Give me the gate, the grouped findings, what was not evaluated and the seed.
+```
+
 ## Limits
 
-- Cuota: 20 corridas de fuzz_contract por hora y por usuario (una corrida encolada cuenta aunque se cancele); los reportes duran 24 h.
+- Cuota: 20 corridas de fuzz_contract por usuario y por hora del reloj UTC (una corrida encolada cuenta aunque se cancele); los reportes duran 24 h.
 - Solo Testnet; fuzz_contract solo acepta mode="simulate". No se envía ninguna transacción ni se manejan claves.
-- La simulación registra la autorización pero no la aplica: un vector de acceso aceptado queda «no evaluado», y uno rechazado pudo serlo por una validación ajena a los permisos.
+- La simulación registra la autorización pero no la aplica: un vector de acceso aceptado queda «no evaluado», y también uno rechazado por una validación ajena a los permisos (por ejemplo, un monto inválido). Eso se juzga por el nombre del error.
+- Cuando un vector cambia un argumento, los demás enteros valen 0 y algunos caminos no se alcanzan; el reporte indica dónde eso limitó la corrida.
 - La simulación no conserva estado entre llamadas: las secuencias que dependen de estado no se ejercitan.
 - Cero hallazgos no es prueba de seguridad: el reporte dice «no findings in this run» y los inconclusos se informan como inconclusos.
 

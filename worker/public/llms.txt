@@ -1,12 +1,29 @@
 # Kuyfi MCP
 
-> A remote MCP server that lets your AI agent (Cursor, VS Code, Claude Code) scan and stress-test deployed Soroban smart contracts on Stellar Testnet. Nothing to install: add the server URL to your agent and sign in with GitHub the first time you connect.
+> A remote MCP server that lets your AI agent (Cursor, VS Code, Claude Code) scan and stress-test deployed Soroban smart contracts on Stellar Testnet. Nothing to install: add the server URL to your agent and sign in with GitHub, or use a personal access token.
 
 MCP endpoint (streamable HTTP): https://kuyfi-mcp.alexbnjmnch.workers.dev/mcp
 
 Add it from Claude Code:
 
-    claude mcp add --transport http kuyfi https://kuyfi-mcp.alexbnjmnch.workers.dev/mcp
+    claude mcp add --scope user --transport http kuyfi https://kuyfi-mcp.alexbnjmnch.workers.dev/mcp
+
+Then, in Claude Code: /mcp -> kuyfi -> Authenticate.
+
+Cursor (~/.cursor/mcp.json or .cursor/mcp.json):
+
+    {"mcpServers": {"kuyfi": {"url": "https://kuyfi-mcp.alexbnjmnch.workers.dev/mcp"}}}
+
+## Personal access token
+
+For a client that cannot do the GitHub login: open https://kuyfi-mcp.alexbnjmnch.workers.dev/tokens, sign
+in with GitHub and create a token. It is shown once, expires in 30 days and can
+be revoked there (revoking can take up to about a minute). Send it as the header
+"Authorization: Bearer <YOUR_TOKEN>". It acts as you and spends your quota.
+
+## First prompt
+
+    /kuyfi-audit <CONTRACT_ID> with seed 2026
 
 ## Tools
 
@@ -48,7 +65,9 @@ instawards-3/mcp). Copy that folder into ~/.claude/skills/ or a project's
 
 - Stellar Testnet only. There is no mainnet support.
 - Simulation only: the server never signs or sends transactions and never handles keys.
-- Simulation does not enforce authorization: an accepted access vector is reported as not evaluated, and a rejected one may have failed a check unrelated to permissions.
+- Simulation does not enforce authorization: an accepted access vector is reported as not evaluated, and so is one rejected by a check unrelated to permissions (judged from the error's name).
+- When a vector changes one argument, the other integers are 0, so some paths are not reached; the report says where this limited a run.
+- 20 fuzz_contract runs per user per UTC clock hour.
 - Zero findings is not proof of security. Results are hypotheses and observations, not a replacement for a manual audit.
 
 ## Links

@@ -6,7 +6,14 @@ import CopyButton from '../components/CopyButton.astro';
 import Toc from '../components/Toc.astro';
 import {withBase} from '../lib/paths';
 import {
+	MCP_AUTH_STEP,
 	MCP_CLAUDE_CODE,
+	MCP_FIRST_PROMPT,
+	MCP_FIRST_PROMPT_NO_SKILL,
+	MCP_TOKEN_CLAUDE_CODE,
+	MCP_TOKEN_CURSOR,
+	MCP_TOKEN_POINTS,
+	MCP_TOKENS_URL,
 	MCP_CONFIG_CURSOR,
 	MCP_CURSOR_LINK,
 	MCP_GUIDE,
@@ -26,9 +33,11 @@ const toc = [
 	{id: 'claude', label: 'Claude Code'},
 	{id: 'cursor', label: 'Cursor'},
 	{id: 'vscode', label: 'VS Code'},
+	{id: 'token', label: 'Token personal'},
 	{id: 'tools', label: 'Herramientas'},
 	...MCP_GUIDE.map((g) => ({id: g.id, label: g.title})),
 	{id: 'skill', label: 'Skill kuyfi-audit'},
+	{id: 'first-prompt', label: 'Primer prompt'},
 	{id: 'limits', label: 'Límites'},
 	{id: 'verify', label: 'Verificar'},
 	{id: 'fallback', label: 'CLI y TUI'},
@@ -62,7 +71,7 @@ const statusLabel = MCP_STATUS === 'available' ? 'available · remoto' : 'unavai
 	<h2 id="connect">1 · Conectar (rápido)</h2>
 	<ol class="steps">
 		<li>Copia el comando de <a href="#claude">Claude Code</a>, o usa <a href="#cursor">Cursor</a> / <a href="#vscode">VS Code</a>.</li>
-		<li>Al conectar por primera vez, inicia sesión con GitHub.</li>
+		<li>Al conectar por primera vez, inicia sesión con GitHub (o usa un <a href="#token">token personal</a>).</li>
 		<li>
 			Pide al agente: <em>“Usa Kuyfi para escanear este Contract ID en Testnet”</em>.
 		</li>
@@ -85,7 +94,7 @@ const statusLabel = MCP_STATUS === 'available' ? 'available · remoto' : 'unavai
 	<div class="inline-copy">
 		<CopyButton text={MCP_CLAUDE_CODE} label="COPY" />
 	</div>
-	<p>Luego abre Claude Code y autoriza el login con GitHub cuando lo pida.</p>
+	<p>{MCP_AUTH_STEP}</p>
 
 	<h2 id="cursor">3 · Cursor</h2>
 	<p>
@@ -106,7 +115,15 @@ const statusLabel = MCP_STATUS === 'available' ? 'available · remoto' : 'unavai
 		<CopyButton text={MCP_VSCODE_CLI} label="COPY" />
 	</div>
 
-	<h2 id="tools">5 · Herramientas</h2>
+	<h2 id="token">5 · Token personal</h2>
+	<p>Para un cliente que no puede hacer el login con GitHub. Página de tokens: <a href={MCP_TOKENS_URL}>{MCP_TOKENS_URL}</a></p>
+	<ol class="steps">
+		{MCP_TOKEN_POINTS.map((point) => <li>{point}</li>)}
+	</ol>
+	<pre><code>{MCP_TOKEN_CLAUDE_CODE}</code></pre>
+	<pre><code>{MCP_TOKEN_CURSOR}</code></pre>
+
+	<h2 id="tools">6 · Herramientas</h2>
 	<table>
 		<thead>
 			<tr>
@@ -176,7 +193,7 @@ const statusLabel = MCP_STATUS === 'available' ? 'available · remoto' : 'unavai
 		))
 	}
 
-	<h2 id="skill">6 · Skill kuyfi-audit</h2>
+	<h2 id="skill">7 · Skill kuyfi-audit</h2>
 	<p>{MCP_SKILL_NOTE}</p>
 	<pre><code>{MCP_SKILL_INSTALL}</code></pre>
 	<div class="inline-copy">
@@ -184,12 +201,19 @@ const statusLabel = MCP_STATUS === 'available' ? 'available · remoto' : 'unavai
 	</div>
 	<p><a href={MCP_SKILL_URL}>Ver la skill en GitHub</a></p>
 
-	<h2 id="limits">7 · Límites y limitaciones</h2>
+	<h2 id="first-prompt">8 · Primer prompt</h2>
+	<p>Reemplaza <code>{'<CONTRACT_ID>'}</code> por un contrato de Testnet que puedas probar. Con la skill:</p>
+	<pre><code>{MCP_FIRST_PROMPT}</code></pre>
+	<p>Sin la skill:</p>
+	<pre><code>{MCP_FIRST_PROMPT_NO_SKILL}</code></pre>
+	<p>La misma seed sobre el mismo contrato genera los mismos datos de prueba. Qué significa el resultado: <a href="#gate">Gate y fail_on</a>.</p>
+
+	<h2 id="limits">9 · Límites y limitaciones</h2>
 	<ul>
 		{MCP_LIMITS.map((l) => <li>{l}</li>)}
 	</ul>
 
-	<h2 id="verify">8 · Verificar la conexión</h2>
+	<h2 id="verify">10 · Verificar la conexión</h2>
 	<ul>
 		<li>El cliente lista el server <code>kuyfi</code> sin error y completa el login con GitHub.</li>
 		<li>Las {MCP_TOOLS.length} tools son visibles: {MCP_TOOLS.map((t) => t.name).join(', ')}.</li>
@@ -199,7 +223,7 @@ const statusLabel = MCP_STATUS === 'available' ? 'available · remoto' : 'unavai
 		</li>
 	</ul>
 
-	<h2 id="fallback">9 · Alternativa: CLI y TUI</h2>
+	<h2 id="fallback">11 · Alternativa: CLI y TUI</h2>
 	<p>
 		El MCP es la vía sin instalación. Si prefieres local, el CLI y la TUI siguen siendo la
 		alternativa completa:

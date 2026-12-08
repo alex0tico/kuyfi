@@ -230,10 +230,20 @@ Agent skill: kuyfi-audit, in skills/kuyfi-audit of the repository (branch
 instawards-3/mcp). Copy that folder into ~/.claude/skills/ or a project's
 .claude/skills/ (Claude Code and Cursor read it).
 
-Limits: 20 fuzz_contract runs per hour per user; authorization checks are
-not enforced by a simulation (an accepted access vector is reported as not
-evaluated; a rejected one may have failed a check unrelated to permissions); no
-state is kept between simulated calls; zero findings is not proof of security.
+Install (Claude Code): claude mcp add --scope user --transport http kuyfi https://kuyfi-mcp.alexbnjmnch.workers.dev/mcp
+then /mcp -> kuyfi -> Authenticate.
+
+Personal access token, for a client that cannot do the GitHub login: create it at
+https://kuyfi-mcp.alexbnjmnch.workers.dev/tokens (shown once, 30 days, revocable) and send it as the header
+"Authorization: Bearer <YOUR_TOKEN>".
+
+First prompt: /kuyfi-audit <CONTRACT_ID> with seed 2026
+
+Limits: 20 fuzz_contract runs per user per UTC clock hour; authorization checks
+are not enforced by a simulation (an accepted access vector is reported as not
+evaluated, and so is one rejected by a check unrelated to permissions); other
+integer arguments are 0 when a vector changes one; no state is kept between
+simulated calls; zero findings is not proof of security.
 The CLI + this file remain the local alternative.
 
 ================================================================================

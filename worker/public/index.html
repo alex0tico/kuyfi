@@ -92,6 +92,7 @@ h1 { margin: 0 0 .7rem; font-family: var(--mono); font-weight: 500; font-size: c
 @media (prefers-reduced-motion: no-preference) { .caret { animation: blink 1s steps(1) infinite; } @keyframes blink { 50% { opacity: 0; } } }
 
 .tools { margin: 0; font-size: .85rem; overflow-wrap: anywhere; }
+.small a { color: inherit; text-underline-offset: 3px; }
 .limits { margin: 0; max-width: 90ch; font-size: .72rem; color: var(--muted); }
 footer { position: fixed; left: 0; right: 0; bottom: 0; padding: .9rem 1rem; text-align: center; font-size: .78rem; color: var(--muted); background: linear-gradient(to top, var(--ink) 60%, transparent); }
 footer a { color: var(--text); text-underline-offset: 3px; }
@@ -129,7 +130,8 @@ footer a:hover { color: var(--gold); }
         <code id="cmd-text"></code>
         <button class="copy" id="copy-btn" type="button" aria-label="Copy command" data-i18n="copy">Copy</button>
       </div>
-      <p class="small" data-i18n="signin">You'll sign in with GitHub the first time you connect.</p>
+      <p class="small" data-i18n="signin">You'll sign in with GitHub the first time you connect. In Claude Code: /mcp → kuyfi → Authenticate.</p>
+      <p class="small"><a href="/tokens" data-i18n="token">Can't sign in from your client? Create a personal token.</a></p>
       <span class="sr-only" id="copy-status" role="status" aria-live="polite"></span>
     </section>
 
@@ -154,7 +156,7 @@ const MCP_URL = "https://kuyfi-mcp.alexbnjmnch.workers.dev/mcp";
 const DOCS_URL = "https://kuyfi-mcp.alexbnjmnch.workers.dev/docs/";
 const REPO_URL = "https://github.com/alex0tico/kuyfi";
 
-const COMMAND = "claude mcp add --transport http kuyfi " + MCP_URL;
+const COMMAND = "claude mcp add --scope user --transport http kuyfi " + MCP_URL;
 
 const ART = { large: [
     "   █▄            ▄█                                                   █▄            ▄█   ",
@@ -188,7 +190,8 @@ const I18N = {
     sub: "Scan and stress-test deployed contracts on Stellar Testnet from Cursor, VS Code or Claude Code. Nothing to install.",
     addCursor: "Add to Cursor", addVscode: "Add to VS Code", copy: "Copy", copied: "Copied", copyFail: "Press Ctrl+C",
     copyAria: "Copy command", copiedStatus: "Command copied to clipboard", copyFailStatus: "Copy failed; the command is selected, press Ctrl+C",
-    signin: "You'll sign in with GitHub the first time you connect.",
+    signin: "You'll sign in with GitHub the first time you connect. In Claude Code: /mcp → kuyfi → Authenticate.",
+    token: "Can't sign in from your client? Create a personal token.",
     limits: "Testnet only. Simulation does not evaluate authorization. Zero findings is not proof of security. Not a replacement for a manual audit.",
     docs: "Docs", source: "Source (MIT)", built: "Built for HackMeridian",
     heroAria: "KUYFI, flanked by two cats. Before the breach.",
@@ -205,7 +208,8 @@ const I18N = {
     sub: "Escanea y somete a pruebas de estrés contratos desplegados en Stellar Testnet desde Cursor, VS Code o Claude Code. Nada que instalar.",
     addCursor: "Agregar a Cursor", addVscode: "Agregar a VS Code", copy: "Copiar", copied: "Copiado", copyFail: "Pulsa Ctrl+C",
     copyAria: "Copiar comando", copiedStatus: "Comando copiado al portapapeles", copyFailStatus: "No se pudo copiar; el comando quedó seleccionado, pulsa Ctrl+C",
-    signin: "Iniciarás sesión con GitHub la primera vez que te conectes.",
+    signin: "Iniciarás sesión con GitHub la primera vez que te conectes. En Claude Code: /mcp → kuyfi → Authenticate.",
+    token: "¿Tu cliente no puede iniciar sesión? Crea un token personal.",
     limits: "Solo Testnet. La simulación no evalúa la autorización. Cero hallazgos no es prueba de seguridad. No reemplaza una auditoría manual.",
     docs: "Documentación", source: "Código (MIT)", built: "Hecho para HackMeridian",
     heroAria: "KUYFI, flanqueado por dos gatos. Antes de la brecha.",

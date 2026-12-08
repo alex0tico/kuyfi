@@ -2,10 +2,32 @@
 
 export const MCP_STATUS = 'available' as const;
 
-/** Hosted Kuyfi MCP server (streamable HTTP). Simulation only; sign in with GitHub on first connect. */
+/** Hosted Kuyfi MCP server (streamable HTTP). Simulation only; sign in with GitHub or use a personal token. */
 export const MCP_URL = 'https://kuyfi-mcp.alexbnjmnch.workers.dev/mcp';
 
-export const MCP_CLAUDE_CODE = `claude mcp add --transport http kuyfi ${MCP_URL}`;
+export const MCP_CLAUDE_CODE = `claude mcp add --scope user --transport http kuyfi ${MCP_URL}`;
+
+export const MCP_AUTH_STEP = 'Luego, en Claude Code: /mcp → kuyfi → Authenticate, e inicia sesión con GitHub.';
+
+/** Personal access tokens, for clients that cannot do the GitHub login. */
+export const MCP_TOKENS_URL = MCP_URL.replace(/\/mcp$/, '/tokens');
+export const MCP_TOKEN_POINTS = [
+	'Abre la página de tokens en el navegador e inicia sesión con GitHub.',
+	'Crea un token y cópialo: se muestra una sola vez. Vence en 30 días, puedes tener hasta 5 y revocarlos en la misma página (la revocación puede tardar cerca de un minuto).',
+	'Envíalo como encabezado Authorization: Bearer <TU_TOKEN>. El token actúa como tú y gasta tu cuota: no lo subas a un repositorio ni lo pegues en un chat.',
+] as const;
+export const MCP_TOKEN_CLAUDE_CODE = `# Si kuyfi ya está agregado: claude mcp remove kuyfi
+${MCP_CLAUDE_CODE} --header "Authorization: Bearer <TU_TOKEN>"`;
+export const MCP_TOKEN_CURSOR = JSON.stringify(
+	{mcpServers: {kuyfi: {url: MCP_URL, headers: {Authorization: 'Bearer <TU_TOKEN>'}}}},
+	null,
+	2,
+);
+
+/** A first prompt that can be repeated: the seed fixes the test data. */
+export const MCP_FIRST_PROMPT = '/kuyfi-audit <CONTRACT_ID> with seed 2026';
+export const MCP_FIRST_PROMPT_NO_SKILL =
+	'Use Kuyfi to fuzz the Testnet contract <CONTRACT_ID> with seed 2026. Give me the gate, the grouped findings, what was not evaluated and the seed.';
 
 /** Cursor mcp.json (~/.cursor/mcp.json or .cursor/mcp.json) */
 export const MCP_CONFIG_CURSOR = JSON.stringify(
@@ -112,9 +134,10 @@ export const MCP_SKILL_NOTE =
 
 /** Honest limits of the hosted server, shared by the HTML page and the Markdown twin. */
 export const MCP_LIMITS = [
-	'Cuota: 20 corridas de fuzz_contract por hora y por usuario (una corrida encolada cuenta aunque se cancele); los reportes duran 24 h.',
+	'Cuota: 20 corridas de fuzz_contract por usuario y por hora del reloj UTC (una corrida encolada cuenta aunque se cancele); los reportes duran 24 h.',
 	'Solo Testnet; fuzz_contract solo acepta mode="simulate". No se envía ninguna transacción ni se manejan claves.',
-	'La simulación registra la autorización pero no la aplica: un vector de acceso aceptado queda «no evaluado», y uno rechazado pudo serlo por una validación ajena a los permisos.',
+	'La simulación registra la autorización pero no la aplica: un vector de acceso aceptado queda «no evaluado», y también uno rechazado por una validación ajena a los permisos (por ejemplo, un monto inválido). Eso se juzga por el nombre del error.',
+	'Cuando un vector cambia un argumento, los demás enteros valen 0 y algunos caminos no se alcanzan; el reporte indica dónde eso limitó la corrida.',
 	'La simulación no conserva estado entre llamadas: las secuencias que dependen de estado no se ejercitan.',
 	'Cero hallazgos no es prueba de seguridad: el reporte dice «no findings in this run» y los inconclusos se informan como inconclusos.',
 ] as const;

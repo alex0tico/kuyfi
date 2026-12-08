@@ -24,19 +24,101 @@ Kuyfi is a black-box security terminal for Soroban smart contracts. It works dir
 
 ## Remote MCP server (built during HackMeridian)
 
-Kuyfi is also available as a **remote MCP server**, deployed on Cloudflare Workers. It lets you audit deployed Soroban contracts from Claude Code, Cursor or VS Code while you code — without installing the CLI or the TUI. You add one URL to your agent and sign in with GitHub the first time you connect.
+Kuyfi is also available as a **remote MCP server**, deployed on Cloudflare Workers. It lets you audit deployed Soroban contracts from Claude Code, Cursor or VS Code while you code — without installing the CLI or the TUI. You add one URL to your agent and sign in with GitHub (or use a personal access token).
 
 - **MCP URL:** `https://kuyfi-mcp.alexbnjmnch.workers.dev/mcp`
 - **Landing page (one-click install buttons):** https://kuyfi-mcp.alexbnjmnch.workers.dev/
 - **Docs:** https://kuyfi-mcp.alexbnjmnch.workers.dev/docs/mcp/
 
-### Install
+### Install, step by step
 
-| Client | How |
+**Claude Code**
+
+1. Add the server (`--scope user` makes it available in all your projects):
+
+   ```bash
+   claude mcp add --scope user --transport http kuyfi https://kuyfi-mcp.alexbnjmnch.workers.dev/mcp
+   ```
+
+2. Open Claude Code, type `/mcp`, choose `kuyfi`, then **Authenticate**, and sign in with GitHub.
+
+**Cursor**
+
+Merge this block into `~/.cursor/mcp.json` (all projects) or `.cursor/mcp.json` (one project), then sign in with GitHub when Cursor asks:
+
+```json
+{
+  "mcpServers": {
+    "kuyfi": {
+      "url": "https://kuyfi-mcp.alexbnjmnch.workers.dev/mcp"
+    }
+  }
+}
+```
+
+**VS Code**
+
+```bash
+code --add-mcp '{"name":"kuyfi","type":"http","url":"https://kuyfi-mcp.alexbnjmnch.workers.dev/mcp"}'
+```
+
+The [landing page](https://kuyfi-mcp.alexbnjmnch.workers.dev/) also has one-click buttons for Cursor and VS Code.
+
+### Personal access token
+
+For a client that cannot do the GitHub login:
+
+1. Open https://kuyfi-mcp.alexbnjmnch.workers.dev/tokens in a browser and sign in with GitHub.
+2. Create a token and copy it: it is shown only once. It expires in 30 days, you can have up to 5, and you can revoke it on the same page (revoking can take up to about a minute).
+3. Send it as the header `Authorization: Bearer <YOUR_TOKEN>`.
+
+```bash
+# Claude Code (if kuyfi is already added: claude mcp remove kuyfi)
+claude mcp add --scope user --transport http kuyfi https://kuyfi-mcp.alexbnjmnch.workers.dev/mcp --header "Authorization: Bearer <YOUR_TOKEN>"
+```
+
+```json
+{
+  "mcpServers": {
+    "kuyfi": {
+      "url": "https://kuyfi-mcp.alexbnjmnch.workers.dev/mcp",
+      "headers": { "Authorization": "Bearer <YOUR_TOKEN>" }
+    }
+  }
+}
+```
+
+A token acts as you and spends your quota. Do not commit it or paste it into a chat.
+
+### The kuyfi-audit skill
+
+[`skills/kuyfi-audit`](skills/kuyfi-audit/SKILL.md) tells the agent how to run an audit and how to report it without overstating it. Claude Code and Cursor both read `~/.claude/skills/`:
+
+```bash
+git clone --depth 1 --branch instawards-3/mcp https://github.com/alex0tico/kuyfi.git kuyfi-repo
+mkdir -p ~/.claude/skills
+cp -r kuyfi-repo/skills/kuyfi-audit ~/.claude/skills/
+```
+
+### First prompt
+
+Replace `<CONTRACT_ID>` with a Testnet contract you are allowed to test:
+
+> /kuyfi-audit `<CONTRACT_ID>` with seed 2026
+
+Without the skill:
+
+> Use Kuyfi to fuzz the Testnet contract `<CONTRACT_ID>` with seed 2026. Give me the gate, the grouped findings, what was not evaluated and the seed.
+
+The same seed on the same contract generates the same test data.
+
+### What PASS, FAIL and INCOMPLETE mean
+
+| Gate | Meaning |
 |---|---|
-| Claude Code | `claude mcp add --transport http kuyfi https://kuyfi-mcp.alexbnjmnch.workers.dev/mcp` |
-| Cursor | One click from the landing page, or add `{"mcpServers": {"kuyfi": {"url": "https://kuyfi-mcp.alexbnjmnch.workers.dev/mcp"}}}` to `~/.cursor/mcp.json` |
-| VS Code | One click from the landing page, or `code --add-mcp '{"name":"kuyfi","type":"http","url":"https://kuyfi-mcp.alexbnjmnch.workers.dev/mcp"}'` |
+| `FAIL` | A finding that counts reaches `fail_on` (default `medium`). Supported findings count; `include_hypotheses` and `include_inconclusive` add those. |
+| `INCOMPLETE` | Not `FAIL`, but part of the run is missing: vectors skipped by the limit, timeouts, operational errors, or nothing executed. It is not a pass. |
+| `PASS` | This run had no finding that counts. **It does not mean the contract is secure.** |
 
 ### Tools
 
@@ -44,8 +126,11 @@ Kuyfi is also available as a **remote MCP server**, deployed on Cloudflare Worke
 |---|---|
 | `list_functions` | Lists a deployed contract's functions with their input and output types. |
 | `scan_contract` | Returns the attack surface (functions and types) and saves the report for 24 hours, returning a `report_id`. |
-| `fuzz_contract` | Generates attack vectors and runs them in simulation only (`mode="simulate"`, up to 50 vectors). |
-| `get_report` | Retrieves a report you created earlier. Only the GitHub user who created it can read it. |
+| `set_context` | Saves roles, known values and an optional seed for `fuzz_contract`; returns a `context_id` (24 hours). Refuses secret keys. |
+| `fuzz_contract` | Generates attack vectors and runs them in simulation only (`mode="simulate"`, up to 50 vectors). Takes `context_id`, `seed`, `fail_on` and `async`. |
+| `get_status` | Status of a run queued with `async=true`: queued, running, done (with `report_id`), failed or cancelled. |
+| `cancel_job` | Cancels a queued or running job. No report is saved and the run still counts in the quota. |
+| `get_report` | Retrieves a report you created, as `json` (default) or `markdown`. Only the GitHub user who created it can read it. |
 | `report_card` | Renders a PNG summary card (plus the same summary as text) for one of your reports. Same owner-only rule as `get_report`. |
 
 ### Report card
@@ -71,7 +156,7 @@ Ask your agent:
 
 > Audit this Testnet contract: `CDYUQRWYE6INSGTMJWHPU32VSWVOZ456EUHJMMQXTCFXPFUXPH2JTPV7`
 
-A real run against a small demo contract, in simulation:
+A real run against a small demo contract, in simulation (recorded with an earlier version; the counts can differ today):
 
 ```
 list_functions  → 3 functions: get_value, set_admin_value, secure_set_admin_value
@@ -84,7 +169,7 @@ fuzz_contract   → simulation · 16 vectors · 14 no finding · 2 not evaluated
 
 New in this sprint (built for HackMeridian):
 
-- The **remote MCP server** itself: a Cloudflare Worker with GitHub login (OAuth), exposing the five tools above.
+- The **remote MCP server** itself: a Cloudflare Worker with GitHub login (OAuth), with the first five of the tools above. The other three (`set_context`, `get_status`, `cancel_job`) were added later.
 - **Simulation by default**, with per-user quotas (20 `fuzz_contract` runs per hour) and private, 24-hour reports.
 - A static **landing page** with one-click install buttons, served by the same Worker.
 - The **MCP section of the docs**, served at `/docs/`.
@@ -101,16 +186,17 @@ The MCP server reuses the scanner and the vector generation of the existing engi
 
 - **Testnet only**, and only contracts that are already deployed.
 - **Simulation only:** the server never signs or sends transactions and never handles keys.
-- **Authorization vectors are reported as `not evaluated`.** A simulation records authorization but does not enforce it, so an accepted call says nothing about access control.
+- **Authorization is mostly `not evaluated`.** A simulation records authorization but does not enforce it, so an accepted access vector says nothing about access control. One rejected by a check unrelated to permissions (an invalid amount, say) is not evaluated either; this is judged from the error's name.
+- **Integer arguments start at 0** when a vector changes another one, so some paths are not reached. The report says where this limited a run.
 - **No stateful call sequences:** simulations do not keep state between calls, so sequence-dependent behavior is not exercised.
-- **Quotas:** up to 20 `fuzz_contract` runs per hour per user, and at most 50 vectors per run.
+- **Quotas:** up to 20 `fuzz_contract` runs per user per UTC clock hour, and at most 50 vectors per run.
 - **Zero findings is not proof of security.** Results are observations and hypotheses; the server does not replace a manual audit.
 
 **Next steps:** tests with state, and wider coverage of authorization.
 
 ### Resumen (español)
 
-Kuyfi ahora también existe como **servidor MCP remoto** (Cloudflare Workers): agregas una URL a Claude Code, Cursor o VS Code, inicias sesión con GitHub y auditas contratos Soroban ya desplegados en Testnet sin instalar el CLI ni la TUI. Tiene cinco herramientas (`list_functions`, `scan_contract`, `fuzz_contract`, `get_report`, `report_card`) y solo simula: no firma ni envía transacciones. Lo nuevo de este sprint es el servidor MCP, sus cuotas, la landing y la sección de docs; el CLI, la TUI, el escáner, Chaos Monkey y la API de pago ya existían. Cero hallazgos no es prueba de seguridad.
+Kuyfi ahora también existe como **servidor MCP remoto** (Cloudflare Workers): agregas una URL a Claude Code, Cursor o VS Code, inicias sesión con GitHub (o usas un token personal) y auditas contratos Soroban ya desplegados en Testnet sin instalar el CLI ni la TUI. Tiene ocho herramientas (`list_functions`, `scan_contract`, `set_context`, `fuzz_contract`, `get_status`, `cancel_job`, `get_report`, `report_card`) y solo simula: no firma ni envía transacciones. Lo nuevo de este sprint es el servidor MCP, sus cuotas, la landing y la sección de docs; el CLI, la TUI, el escáner, Chaos Monkey y la API de pago ya existían. Cero hallazgos no es prueba de seguridad, y `PASS` no significa que el contrato sea seguro.
 
 ## Why Kuyfi exists
 
