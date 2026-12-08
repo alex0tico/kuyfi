@@ -402,7 +402,7 @@ Test counts were measured by running the suite at the last code commit of each w
 | 1    | Seed, context and input provenance ported from the CLI; `set_context`; asynchronous runs and `get_status`; the admin-probe fixture                                                                                | `a139743`..`7f1317e` | 129                             |
 | 2    | `cancel_job`; every executed vector listed; CLI vs MCP comparison script; PASS / FAIL / INCOMPLETE gate and `fail_on`                                                                                             | `827c318`..`9e135db` | 182                             |
 | 3    | Secret keys refused; sent values and a reproduce command per finding; family, outcome and error names; coverage by family; grouped findings; Markdown report; `kuyfi-audit` skill                                   | `4fa0b5b`..`8f75ebc` | 341                             |
-| 4    | Generator and labelling fixes; personal access tokens; errors that do not repeat the input; atomic hourly quota; install guide                                                                                     | `b9b28dc`..`f440896` | 402                             |
+| 4    | Generator and labelling fixes; personal access tokens; errors that do not repeat the input; atomic hourly quota; install guide                                                                                     | `b9b28dc`..`29e5eab` | 418                             |
 
 ### CLI vs MCP parity
 
