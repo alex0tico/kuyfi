@@ -31,7 +31,7 @@ describe('input validation', () => {
 
 		expect(text(await listFunctions(ctx, {contract_id: FAKE_ID, network: 'mainnet'}))).toContain('Testnet only');
 		expect(text(await fuzzContract(ctx, {contract_id: FAKE_ID, network: 'public'}))).toContain('no mainnet');
-		expect(text(await fuzzContract(ctx, {contract_id: FAKE_ID, mode: 'broadcast'}))).toContain('Only mode="simulate"');
+		expect(text(await fuzzContract(ctx, {contract_id: FAKE_ID, mode: 'broadcast'}))).toContain('only accepted value is "simulate"');
 		expect(text(await fuzzContract(ctx, {contract_id: FAKE_ID, max_vectors: 51}))).toContain('between 1 and 50');
 		expect(text(await fuzzContract(ctx, {contract_id: FAKE_ID, max_vectors: 0}))).toContain('between 1 and 50');
 	});

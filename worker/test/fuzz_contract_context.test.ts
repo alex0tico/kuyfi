@@ -158,7 +158,7 @@ describe('fuzz_contract over MCP (real input schema)', () => {
 		const client = await connect(kv);
 		const r = await client.callTool({name: 'fuzz_contract', arguments: {contract_id: FAKE_ID, contextId: 'ctx-20261124T000000Z-0123456789ab'}});
 		expect(r.isError).toBe(true);
-		expect(text(r as never)).toMatch(/contextId/);
+		expect(text(r as never)).toMatch(/unrecognized field.*Accepted: .*context_id/);
 		expect(sim).toEqual([]);
 	});
 });

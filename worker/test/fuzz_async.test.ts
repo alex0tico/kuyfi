@@ -224,7 +224,7 @@ describe('executeFuzzJob error classes', () => {
 	const run = (error: Error) => executeFuzzJob({kv: asKv(new FakeKv()), scan: async () => Promise.reject(error)}, spec);
 
 	it('contract not found and an unreadable spec are permanent', async () => {
-		expect(await run(contractNotFound(FAKE_ID))).toEqual({ok: false, retryable: false, message: `Contract not found on Testnet: ${FAKE_ID}`});
+		expect(await run(contractNotFound(FAKE_ID))).toEqual({ok: false, retryable: false, message: 'Contract not found on Testnet: check that contract_id is deployed there.'});
 		expect(await run(new ScanError('XDR_ALIGN_FAILURE', 'x'))).toMatchObject({ok: false, retryable: false});
 	});
 

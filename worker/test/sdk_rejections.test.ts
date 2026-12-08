@@ -7,7 +7,9 @@ import {MemoryJobRunner} from './memory_jobs.js';
 
 // Valid checksum from constant bytes; it points at nothing real.
 const FAKE_ID = StrKey.encodeContract(Buffer.alloc(32, 7));
-const NOT_FOUND_TEXT = `Contract not found on Testnet: ${FAKE_ID}`;
+/** What the scanner throws, and what a tool answers: only the first quotes the id. */
+const SCANNER_TEXT = `Contract not found on Testnet: ${FAKE_ID}`;
+const NOT_FOUND_TEXT = 'Contract not found on Testnet: check that contract_id is deployed there.';
 /** What the Stellar SDK rejects with for a contract id that has no instance (seen against the real Testnet RPC). */
 const SDK_404 = {code: 404, message: 'Could not obtain contract hash from server'};
 
@@ -33,7 +35,7 @@ describe('scanContract with non-Error SDK rejections', () => {
 	it('the SDK 404 object is "contract not found", with the contract id in the text', async () => {
 		const e = await scanError(SDK_404);
 		expect(e.code).toBe('CONTRACT_NOT_FOUND');
-		expect(e.message).toBe(NOT_FOUND_TEXT);
+		expect(e.message).toBe(SCANNER_TEXT);
 	});
 
 	it('code 404 alone, or the "could not obtain contract hash" message alone, is also not found', async () => {
@@ -65,9 +67,9 @@ describe('scanContract with non-Error SDK rejections', () => {
 
 	it('Errors keep their existing classification, and an empty wasm is not found with the same text', async () => {
 		expect((await scanError(new Error('fetch failed'))).code).toBe('RPC_UNAVAILABLE');
-		expect(await scanError(new Error('HTTP 404'))).toMatchObject({code: 'CONTRACT_NOT_FOUND', message: NOT_FOUND_TEXT});
+		expect(await scanError(new Error('HTTP 404'))).toMatchObject({code: 'CONTRACT_NOT_FOUND', message: SCANNER_TEXT});
 		const empty = {getContractWasmByContractId: async () => Buffer.alloc(0)} as unknown as SorobanRpc.Server;
-		await expect(scanContract(FAKE_ID, empty)).rejects.toMatchObject({code: 'CONTRACT_NOT_FOUND', message: NOT_FOUND_TEXT});
+		await expect(scanContract(FAKE_ID, empty)).rejects.toMatchObject({code: 'CONTRACT_NOT_FOUND', message: SCANNER_TEXT});
 	});
 
 	it('rejectionMessage never returns "[object Object]" for any kind of value', () => {
@@ -80,7 +82,7 @@ describe('scanContract with non-Error SDK rejections', () => {
 describe('tools on the real scanner path (no injected scan)', () => {
 	const ctx = (kv = new FakeKv()): ToolContext => ({kv: asKv(kv), login: 'alice'});
 
-	it('list_functions: the SDK 404 object gives "Contract not found on Testnet: <contract_id>"', async () => {
+	it('list_functions: the SDK 404 object gives "Contract not found on Testnet", without the contract_id', async () => {
 		sdkRejects(SDK_404);
 		const r = await listFunctions(ctx(), {contract_id: FAKE_ID});
 		expect(r.isError).toBe(true);

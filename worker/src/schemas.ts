@@ -7,7 +7,45 @@ import { MAX_SEED } from "./core/seed.js";
  * Input schemas kept apart from index.ts (which needs the Workers runtime) so
  * tests can register them on a real McpServer. Strict objects: an unknown or
  * misspelled key is rejected instead of being dropped silently.
+ *
+ * No error repeats what was sent. The SDK prints each issue as "path: message",
+ * and both can hold names the caller typed, so they are rewritten here.
  */
+
+/** Fields whose keys are chosen by the caller. */
+const FREE_KEYS = new Set(["roles", "knownValues"]);
+
+function quietPath(path: PropertyKey[]): PropertyKey[] {
+	return path.map((segment, i) => (i > 0 && FREE_KEYS.has(String(path[i - 1])) ? "(entry)" : segment));
+}
+
+function acceptedFields(shape: z.ZodRawShape, path: PropertyKey[]): string[] {
+	if (path.length === 0) return Object.keys(shape);
+	return path.length === 1 ? ["version", "roles", "knownValues"] : ["type", "value"];
+}
+
+/** The same schema, with errors that name the field and what it accepts, never the input. */
+function quiet<S extends z.ZodObject>(schema: S, refuse?: (input: unknown) => string | null) {
+	return z.preprocess((input, ctx) => {
+		const refusal = refuse?.(input);
+		if (refusal) {
+			ctx.addIssue({ code: "custom", message: refusal });
+			return z.NEVER;
+		}
+
+		const result = schema.safeParse(input);
+		if (result.success) return input;
+		for (const issue of result.error.issues) {
+			const message =
+				issue.code === "unrecognized_keys"
+					? `${issue.keys.length} unrecognized field(s). Accepted: ${acceptedFields(schema.shape, issue.path).join(", ")}.`
+					: issue.message;
+			ctx.addIssue({ code: "custom", message, path: quietPath(issue.path) });
+		}
+
+		return z.NEVER;
+	}, schema);
+}
 
 export const seedInput = z
 	.number()
@@ -37,23 +75,19 @@ export const contextInput = z
 	})
 	.describe('Campaign context, the same JSON as the "context" block of the Kuyfi CLI configuration.');
 
-/**
- * The secret-key check runs before the object is validated: the schema's own
- * errors quote unknown key names, which could be the secret itself.
- */
-export const setContextInput = z.preprocess(
-	(input, ctx) => {
-		if (!containsSecretKey(input)) return input;
-		ctx.addIssue({ code: "custom", message: SECRET_KEY_MESSAGE });
-		return z.NEVER;
-	},
-	z.strictObject({ context: contextInput, seed: seedInput }),
+/** The secret-key check runs before the object is validated. */
+export const setContextInput = quiet(z.strictObject({ context: contextInput, seed: seedInput }), (input) =>
+	containsSecretKey(input) ? SECRET_KEY_MESSAGE : null,
 );
 
 export const contractId = z.string().describe("Soroban contract address on Testnet (56 characters, starts with C).");
 export const network = z.string().optional().describe('Only "testnet" is supported; any other value is rejected.');
 
-export const fuzzContractInput = z.strictObject({
+export const contractInput = z.object({ contract_id: contractId, network });
+
+export const reportCardInput = z.object({ report_id: z.string().describe("The report_id returned by scan_contract or fuzz_contract.") });
+
+export const fuzzContractInput = quiet(z.strictObject({
 	contract_id: contractId,
 	mode: z.string().optional().describe('Only "simulate" (default).'),
 	max_vectors: z.number().int().optional().describe("Vectors to simulate, 1-50 (default 20)."),
@@ -72,7 +106,7 @@ export const fuzzContractInput = z.strictObject({
 		.boolean()
 		.optional()
 		.describe("true: queue the run and return a job_id at once (follow it with get_status). Default false: run now and return the report."),
-});
+}));
 
 export const getReportInput = z.object({
 	report_id: z.string().describe("The report_id returned by scan_contract or fuzz_contract."),
@@ -82,10 +116,10 @@ export const getReportInput = z.object({
 		.describe('"json" (default): the full report. "markdown": a readable summary of a fuzz report.'),
 });
 
-export const getStatusInput = z.strictObject({
+export const getStatusInput = quiet(z.strictObject({
 	job_id: z.string().describe("The job_id returned by fuzz_contract with async=true."),
-});
+}));
 
-export const cancelJobInput = z.strictObject({
+export const cancelJobInput = quiet(z.strictObject({
 	job_id: z.string().describe("The job_id returned by fuzz_contract with async=true."),
-});
+}));

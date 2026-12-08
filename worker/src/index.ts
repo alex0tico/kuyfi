@@ -2,11 +2,18 @@ import { env } from "cloudflare:workers";
 import OAuthProvider from "@cloudflare/workers-oauth-provider";
 import { McpServer } from "@modelcontextprotocol/server";
 import { createMcpHandler, getMcpAuthContext } from "agents/mcp/server";
-import { z } from "zod";
 import { resolveExternalToken, withoutAuthorization } from "./auth";
 import { GitHubHandler } from "./github-handler";
 import { durableJobRunner } from "./job_object";
-import { cancelJobInput, contractId, fuzzContractInput, getStatusInput, network, setContextInput, getReportInput } from "./schemas";
+import {
+	cancelJobInput,
+	contractInput,
+	fuzzContractInput,
+	getReportInput,
+	getStatusInput,
+	reportCardInput,
+	setContextInput,
+} from "./schemas";
 import { cancelJob, fuzzContract, getReport, getStatus, listFunctions, reportCard, scanContractTool, parseSubrequestBudget, setContext, type ToolContext } from "./tools";
 
 export { FuzzJob } from "./job_object";
@@ -28,7 +35,7 @@ function createServer(): McpServer {
 		"list_functions",
 		{
 			description: "List the functions of a deployed Soroban contract on Testnet with their input and output types. Read-only.",
-			inputSchema: z.object({ contract_id: contractId, network }),
+			inputSchema: contractInput,
 		},
 		(args) => listFunctions(ctx, args),
 	);
@@ -38,7 +45,7 @@ function createServer(): McpServer {
 		{
 			description:
 				"Scan a deployed Soroban contract on Testnet and return its attack surface (functions, types, user-defined types). Saves the report for 24 hours and returns a report_id.",
-			inputSchema: z.object({ contract_id: contractId, network }),
+			inputSchema: contractInput,
 		},
 		(args) => scanContractTool(ctx, args),
 	);
@@ -57,7 +64,7 @@ function createServer(): McpServer {
 		{
 			description:
 				"Render a PNG summary card (plus the same summary as text) for a report you created with scan_contract or fuzz_contract. Private to the user who created the report; expires with it after 24 hours.",
-			inputSchema: z.object({ report_id: z.string().describe("The report_id returned by scan_contract or fuzz_contract.") }),
+			inputSchema: reportCardInput,
 		},
 		(args) => reportCard(ctx, args),
 	);

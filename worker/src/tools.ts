@@ -64,17 +64,20 @@ async function doScan(ctx: FuzzDeps, contractId: string): Promise<ScanResult> {
 	return scanContract(contractId, new SorobanRpc.Server(testnetRpcUrl(), {allowHttp: false}));
 }
 
+export const CONTRACT_NOT_FOUND = 'Contract not found on Testnet: check that contract_id is deployed there.';
+
 function describeScanError(error: ScanError): string {
 	switch (error.code) {
 		case 'CONTRACT_NOT_FOUND':
-			// The scanner's message is already the user text: "Contract not found on Testnet: <contract_id>".
-			return error.message;
+			// The scanner's message quotes the contract_id; errors here never repeat the input.
+			return CONTRACT_NOT_FOUND;
 		case 'XDR_ALIGN_FAILURE':
 			return 'The contract wasm has no readable contract spec (contractspecv0 section missing or malformed).';
 		case 'RPC_UNAVAILABLE':
 			return 'The Testnet RPC is unavailable right now. Try again shortly.';
 		default:
-			return `Scan failed: ${error.message}`;
+			// An RPC message may quote the address that was asked for.
+			return `Scan failed: ${error.message.replace(/[CG][A-Z2-7]{55}/g, '[address]')}`;
 	}
 }
 

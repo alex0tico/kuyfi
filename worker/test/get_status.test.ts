@@ -73,7 +73,7 @@ describe('get_status', () => {
 		const a = await missing.queue();
 		await missing.runner.runDueAlarms();
 		const failedNow = json(await missing.status(a));
-		expect(failedNow).toMatchObject({status: 'failed', attempts: 1, error: `Contract not found on Testnet: ${FAKE_ID}`});
+		expect(failedNow).toMatchObject({status: 'failed', attempts: 1, error: 'Contract not found on Testnet: check that contract_id is deployed there.'});
 		expect(failedNow.report_id).toBeUndefined();
 		expect(failedNow.next).toMatch(/Nothing more will run/);
 

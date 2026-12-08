@@ -25,7 +25,7 @@ export function parseContractId(value: string): string {
 export function assertTestnet(network: string | undefined): void {
 	if (network !== undefined && network.toLowerCase() !== 'testnet') {
 		throw new ToolError(
-			`Unsupported network "${network}". Kuyfi MCP works on Stellar Testnet only; there is no mainnet support.`,
+			'Invalid network: the only accepted value is "testnet" (or leave it out). Kuyfi MCP works on Stellar Testnet only; there is no mainnet support.',
 		);
 	}
 }
@@ -33,7 +33,7 @@ export function assertTestnet(network: string | undefined): void {
 export function parseMode(mode: string | undefined): 'simulate' {
 	if (mode !== undefined && mode !== 'simulate') {
 		throw new ToolError(
-			`Unsupported mode "${mode}". Only mode="simulate" is available: this server never signs or sends transactions.`,
+			'Invalid mode: the only accepted value is "simulate" (or leave it out). This server never signs or sends transactions.',
 		);
 	}
 
