@@ -12,7 +12,8 @@ import {isJobId, MAX_JOB_ATTEMPTS, newJobId} from './core/jobs.js';
 import type {AttemptOutcome, JobRecord, JobRunner, JobSpec} from './core/jobs.js';
 import {buildCardModel, buildCardSvg, cardText} from './core/report_card.js';
 import {reportMarkdown} from './core/report_markdown.js';
-import {consumeQuota, deleteReport, loadContext, loadReport, newContextId, newReportId, saveContext, saveReport} from './core/storage.js';
+import {consumeQuota, deleteReport, kvQuota, loadContext, loadReport, newContextId, newReportId, saveContext, saveReport} from './core/storage.js';
+import type {QuotaBucket, QuotaCounter} from './core/storage.js';
 
 export const FUZZ_PER_HOUR = 20;
 export const SCAN_PER_HOUR = 60;
@@ -34,6 +35,8 @@ export interface ToolContext {
 	scan?: (contractId: string) => Promise<ScanResult>;
 	/** Asynchronous runs (fuzz_contract async=true, get_status). Durable Objects in production, in memory in tests. */
 	jobs?: JobRunner;
+	/** Hourly limits. A Durable Object in production; absent, KV (not atomic). */
+	quota?: QuotaCounter;
 }
 
 /** What a fuzz run needs besides its arguments: shared by the tool call and by a job's alarm. */
@@ -57,6 +60,11 @@ const fail = (message: string): ToolResult => ({content: [{type: 'text', text: m
 function requireLogin(ctx: ToolContext): string {
 	if (!ctx.login) throw new ToolError('Authentication required: sign in with GitHub to use this tool.');
 	return ctx.login;
+}
+
+/** Counts one call against the user's hourly limit. */
+function spend(ctx: ToolContext, login: string, bucket: QuotaBucket, limit: number) {
+	return consumeQuota(ctx.quota ?? kvQuota(ctx.kv), login, bucket, limit);
 }
 
 async function doScan(ctx: FuzzDeps, contractId: string): Promise<ScanResult> {
@@ -97,7 +105,7 @@ export function listFunctions(ctx: ToolContext, args: {contract_id: string; netw
 		const login = requireLogin(ctx);
 		assertTestnet(args.network);
 		const contractId = parseContractId(args.contract_id);
-		await consumeQuota(ctx.kv, login, 'scan', SCAN_PER_HOUR);
+		await spend(ctx, login, 'scan', SCAN_PER_HOUR);
 		const scan = await doScan(ctx, contractId);
 		return ok({contract_id: contractId, network: 'testnet', functions: scan.functions.map(toPublicFunction)});
 	});
@@ -108,7 +116,7 @@ export function scanContractTool(ctx: ToolContext, args: {contract_id: string; n
 		const login = requireLogin(ctx);
 		assertTestnet(args.network);
 		const contractId = parseContractId(args.contract_id);
-		await consumeQuota(ctx.kv, login, 'scan', SCAN_PER_HOUR);
+		await spend(ctx, login, 'scan', SCAN_PER_HOUR);
 		const scan = await doScan(ctx, contractId);
 		const report = buildScanReport(scan, newReportId());
 		await saveReport(ctx.kv, login, report);
@@ -188,7 +196,7 @@ export function setContext(ctx: ToolContext, args: {context: unknown; seed?: num
 			throw new ToolError(`A context may hold at most ${MAX_CONTEXT_ENTRIES} roles and known values in total (got ${keys.length}).`);
 		}
 
-		await consumeQuota(ctx.kv, login, 'context', CONTEXT_PER_HOUR);
+		await spend(ctx, login, 'context', CONTEXT_PER_HOUR);
 		const contextId = newContextId();
 		await saveContext(ctx.kv, login, {contextId, context, ...(seed === undefined ? {} : {seed})});
 		return ok({
@@ -320,7 +328,7 @@ export function fuzzContract(
 		if (args.async && !ctx.jobs) throw new ToolError('Asynchronous runs are not available on this server. Call fuzz_contract without async.');
 		// Before the quota: a wrong, expired or foreign context_id costs no run.
 		const saved = args.context_id === undefined ? undefined : await loadContext(ctx.kv, login, args.context_id);
-		const quota = await consumeQuota(ctx.kv, login, 'fuzz', FUZZ_PER_HOUR);
+		const quota = await spend(ctx, login, 'fuzz', FUZZ_PER_HOUR);
 		// The call's seed wins over the one fixed in the context; neither: runFuzz generates one.
 		const seed = seedArg ?? saved?.seed;
 		const spec: FuzzSpec = {

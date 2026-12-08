@@ -4,7 +4,7 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { createMcpHandler, getMcpAuthContext } from "agents/mcp/server";
 import { resolveExternalToken, withoutAuthorization } from "./auth";
 import { GitHubHandler } from "./github-handler";
-import { durableJobRunner } from "./job_object";
+import { durableJobRunner, durableQuota } from "./job_object";
 import {
 	cancelJobInput,
 	contractInput,
@@ -28,6 +28,7 @@ function createServer(): McpServer {
 		kv: env.OAUTH_KV,
 		login: props?.login,
 		jobs: durableJobRunner(env.FUZZ_JOBS),
+		quota: durableQuota(env.FUZZ_JOBS),
 		...(budget === undefined ? {} : { subrequestBudget: budget }),
 	};
 

@@ -83,29 +83,72 @@ export async function loadReport(
 	return stored.report;
 }
 
+export type QuotaBucket = 'fuzz' | 'scan' | 'context';
+
+/** Where the counts live. `take` adds one only if the hour is still under the limit. */
+export interface QuotaCounter {
+	/** The new count, or null when the limit was already reached. */
+	take(owner: string, bucket: QuotaBucket, hour: string, limit: number): Promise<number | null>;
+}
+
+/** The stored count of one user and bucket. */
+export interface QuotaState {
+	hour: string;
+	used: number;
+}
+
 /**
- * Best-effort per-user hourly counter. KV is eventually consistent and has no
- * atomic increment, so a burst of parallel calls can slip a few extra through.
+ * The counting rule. It is atomic only if nothing else runs between the read
+ * and the write, which a Durable Object's storage guarantees and KV does not.
  */
+export async function countOne(
+	read: () => Promise<QuotaState | undefined>,
+	write: (state: QuotaState) => Promise<unknown>,
+	hour: string,
+	limit: number,
+): Promise<number | null> {
+	const state = await read();
+	const used = state?.hour === hour ? state.used : 0;
+	if (used >= limit) return null;
+	await write({hour, used: used + 1});
+	return used + 1;
+}
+
+/**
+ * Counter on KV, for runs without Durable Objects (tests, the runtime check).
+ * KV has no atomic increment: parallel calls all pass. The server does not use it.
+ */
+export function kvQuota(kv: KVNamespace): QuotaCounter {
+	return {
+		take: (owner, bucket, hour, limit) => {
+			const key = `rl:${bucket}:${owner}:${hour}`;
+			return countOne(
+				async () => ({hour, used: Number((await kv.get(key)) ?? '0')}),
+				state => kv.put(key, String(state.used), {expirationTtl: 2 * 60 * 60}),
+				hour,
+				limit,
+			);
+		},
+	};
+}
+
+/** Per-user limit per UTC clock hour. */
 export async function consumeQuota(
-	kv: KVNamespace,
+	counter: QuotaCounter,
 	owner: string,
-	bucket: 'fuzz' | 'scan' | 'context',
+	bucket: QuotaBucket,
 	limit: number,
 	now: Date = new Date(),
 ): Promise<{used: number; limit: number}> {
-	const hour = now.toISOString().slice(0, 13);
-	const key = `rl:${bucket}:${owner}:${hour}`;
-	const used = Number((await kv.get(key)) ?? '0');
-	if (used >= limit) {
+	const used = await counter.take(owner, bucket, now.toISOString().slice(0, 13), limit);
+	if (used === null) {
 		const minutes = 60 - now.getUTCMinutes();
 		throw new ToolError(
 			`Rate limit reached: ${limit} ${bucket} calls per hour per user. Try again in about ${minutes} minute(s).`,
 		);
 	}
 
-	await kv.put(key, String(used + 1), {expirationTtl: 2 * 60 * 60});
-	return {used: used + 1, limit};
+	return {used, limit};
 }
 
 export function newReportId(now: Date = new Date()): string {

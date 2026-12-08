@@ -5,7 +5,7 @@ import {resolveExternalToken, withoutAuthorization} from '../src/auth.js';
 import {createToken, hashToken, listTokens, MAX_TOKENS_PER_USER, resolveToken, revokeToken, TOKEN_PREFIX, TOKEN_TTL_SECONDS} from '../src/core/tokens.js';
 import {handleTokens, sessionCookie, type TokensPageDeps} from '../src/tokens_page.js';
 import {FUZZ_PER_HOUR, listFunctions, setContext, type ToolContext} from '../src/tools.js';
-import {consumeQuota} from '../src/core/storage.js';
+import {consumeQuota, kvQuota} from '../src/core/storage.js';
 import {asKv, FakeKv} from './fake_kv.js';
 
 vi.mock('cloudflare:workers', () => ({WorkerEntrypoint: class {}, env: {}}));
@@ -126,8 +126,8 @@ describe('/mcp with a bearer token, through the OAuth provider', () => {
 		const kv = new FakeKv();
 		const {token} = await createToken(asKv(kv), 'alice', 'ci', NOW);
 		const owner = await resolveToken(asKv(kv), token, NOW);
-		for (let i = 0; i < FUZZ_PER_HOUR; i++) await consumeQuota(asKv(kv), 'alice', 'fuzz', FUZZ_PER_HOUR, NOW);
-		await expect(consumeQuota(asKv(kv), owner!.login, 'fuzz', FUZZ_PER_HOUR, NOW)).rejects.toThrow(/Rate limit/);
+		for (let i = 0; i < FUZZ_PER_HOUR; i++) await consumeQuota(kvQuota(asKv(kv)), 'alice', 'fuzz', FUZZ_PER_HOUR, NOW);
+		await expect(consumeQuota(kvQuota(asKv(kv)), owner!.login, 'fuzz', FUZZ_PER_HOUR, NOW)).rejects.toThrow(/Rate limit/);
 
 		// What the tools store and answer never includes the credential.
 		const ctx: ToolContext = {kv: asKv(kv), login: owner!.login};
