@@ -11,6 +11,7 @@ import type {ScanResult} from './core/scanner.js';
 import {isJobId, MAX_JOB_ATTEMPTS, newJobId} from './core/jobs.js';
 import type {AttemptOutcome, JobRecord, JobRunner, JobSpec} from './core/jobs.js';
 import {buildCardModel, buildCardSvg, cardText} from './core/report_card.js';
+import {reportMarkdown} from './core/report_markdown.js';
 import {consumeQuota, deleteReport, loadContext, loadReport, newContextId, newReportId, saveContext, saveReport} from './core/storage.js';
 
 export const FUZZ_PER_HOUR = 20;
@@ -112,10 +113,14 @@ export function scanContractTool(ctx: ToolContext, args: {contract_id: string; n
 	});
 }
 
-export function getReport(ctx: ToolContext, args: {report_id: string}): Promise<ToolResult> {
+export function getReport(ctx: ToolContext, args: {report_id: string; format?: 'json' | 'markdown'}): Promise<ToolResult> {
 	return guarded(async () => {
 		const login = requireLogin(ctx);
-		return ok(await loadReport(ctx.kv, login, args.report_id));
+		// The owner rule is applied here, before the format is looked at.
+		const report = await loadReport(ctx.kv, login, args.report_id);
+		if (args.format !== 'markdown') return ok(report);
+		if ((report as {kind?: string}).kind !== 'fuzz') throw new ToolError('Markdown is only available for fuzz reports; use format "json" for this one.');
+		return {content: [{type: 'text', text: reportMarkdown(report)}]};
 	});
 }
 

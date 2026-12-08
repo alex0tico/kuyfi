@@ -74,6 +74,14 @@ export const fuzzContractInput = z.strictObject({
 		.describe("true: queue the run and return a job_id at once (follow it with get_status). Default false: run now and return the report."),
 });
 
+export const getReportInput = z.object({
+	report_id: z.string().describe("The report_id returned by scan_contract or fuzz_contract."),
+	format: z
+		.enum(["json", "markdown"])
+		.optional()
+		.describe('"json" (default): the full report. "markdown": a readable summary of a fuzz report.'),
+});
+
 export const getStatusInput = z.strictObject({
 	job_id: z.string().describe("The job_id returned by fuzz_contract with async=true."),
 });

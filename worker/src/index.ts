@@ -5,7 +5,7 @@ import { createMcpHandler, getMcpAuthContext } from "agents/mcp/server";
 import { z } from "zod";
 import { GitHubHandler } from "./github-handler";
 import { durableJobRunner } from "./job_object";
-import { cancelJobInput, contractId, fuzzContractInput, getStatusInput, network, setContextInput } from "./schemas";
+import { cancelJobInput, contractId, fuzzContractInput, getStatusInput, network, setContextInput, getReportInput } from "./schemas";
 import { cancelJob, fuzzContract, getReport, getStatus, listFunctions, reportCard, scanContractTool, parseSubrequestBudget, setContext, type ToolContext } from "./tools";
 
 export { FuzzJob } from "./job_object";
@@ -45,8 +45,8 @@ function createServer(): McpServer {
 	server.registerTool(
 		"get_report",
 		{
-			description: "Retrieve a report created earlier by you with scan_contract or fuzz_contract. Reports expire after 24 hours and are private to the user who created them.",
-			inputSchema: z.object({ report_id: z.string().describe("The report_id returned by scan_contract or fuzz_contract.") }),
+			description: "Retrieve a report created earlier by you with scan_contract or fuzz_contract. Reports expire after 24 hours and are private to the user who created them. format \"markdown\" gives a readable summary of a fuzz report.",
+			inputSchema: getReportInput,
 		},
 		(args) => getReport(ctx, args),
 	);
