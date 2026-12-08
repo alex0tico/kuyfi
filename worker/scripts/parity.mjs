@@ -57,12 +57,22 @@ export function compareReports(cli, mcp) {
 	sameSet('vectors executed', [...cliByKey.keys()], [...mcpByKey.keys()]);
 	let withoutValue = 0;
 	let inputCount = 0;
+	let vectorCount = 0;
+	const without = {family: 0, outcome: 0};
+	/** The CLI's outcome fields; the MCP adds a category and a reason of its own. */
+	const shared = ({result, blockedBy, code}) => ({result, blockedBy, code});
 	for (const [name, a] of cliByKey) {
 		const b = mcpByKey.get(name);
 		if (!b) continue;
 		same(`${name} times executed`, a.length, b.length);
 		for (let i = 0; i < Math.min(a.length, b.length); i++) {
 			same(`${name} signal`, a[i].signal, b[i].signal);
+			// Like the sent value: compared only when both reports carry it.
+			vectorCount++;
+			for (const [field, view] of [['family', v => v], ['outcome', shared]]) {
+				if (a[i][field] === undefined || b[i][field] === undefined) without[field]++;
+				else same(`${name} ${field}`, view(a[i][field]), view(b[i][field]));
+			}
 			const x = a[i].inputs ?? [];
 			const y = b[i].inputs ?? [];
 			// The sent value is compared only when both reports carry it.
@@ -76,6 +86,9 @@ export function compareReports(cli, mcp) {
 		}
 	}
 
+	for (const [field, count] of Object.entries(without)) {
+		if (count > 0) missing.push(`${field}: absent in at least one report for ${count} of ${vectorCount} vectors, so not compared`);
+	}
 	if (withoutValue > 0) missing.push(`sent value: absent in at least one report for ${withoutValue} of ${inputCount} inputs, so not compared`);
 
 	// Severity and status only exist on findings.

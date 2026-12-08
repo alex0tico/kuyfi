@@ -11,6 +11,8 @@ import type {FuzzResult, FuzzTarget} from './fuzzer_math.js';
 import {evaluateGate, NO_VECTOR_CAUSE} from './gate.js';
 import {containsSecretKey, HARD_MAX_VECTORS} from './guards.js';
 import {TESTNET_RPC_URL} from './network.js';
+import {vectorOutcome} from './outcome.js';
+import type {VectorFamily, VectorOutcome} from './outcome.js';
 import {auditProvenance} from './provenance.js';
 import type {InputProvenance, InvocationAudit} from './provenance.js';
 import {buildReproduce} from './reproduce.js';
@@ -93,10 +95,13 @@ function inputsWithValues(r: FuzzResult, args: Array<{cli: CliArg}>): ReportInpu
 export interface Invocation {
 	functionName: string;
 	vectorName: string;
+	/** The group of rules that generated the vector. */
+	family: VectorFamily;
 	/** One entry per argument, in parameter order. */
 	inputs: ReportInput[];
 	/** OPERATIONAL_ERROR (same name as the CLI): the tool or network failed, so it says nothing about the contract. */
 	signal: VulnerabilitySignal | 'OPERATIONAL_ERROR';
+	outcome: VectorOutcome;
 }
 
 const toAudit = (r: FuzzResult): InvocationAudit => ({
@@ -121,6 +126,8 @@ interface Row {
 	/** Every argument of the invocation, in parameter order. */
 	inputs: ReportInput[];
 	args: Array<{name: string; cli: CliArg}>;
+	family: VectorFamily;
+	outcome: VectorOutcome;
 }
 
 /** What makes a run incomplete. NOT_EVALUATED, inconclusive and SECURE vectors never do. */
@@ -141,7 +148,7 @@ export async function runFuzz(scan: ScanResult, options: FuzzOptions, reportId: 
 	// Never signs: only its public key is used as the source address of a simulation.
 	// Derived from the seed with the CLI's label, so a seed repeats the same source.
 	const keypair = rng.fork('keypair').keypair();
-	const results: FuzzResult[] = [];
+	const results: Array<FuzzResult & {family: VectorFamily}> = [];
 	const operationalErrors: string[] = [];
 
 	for (const fn of scan.functions) {
@@ -161,7 +168,8 @@ export async function runFuzz(scan: ScanResult, options: FuzzOptions, reportId: 
 			try {
 				// One independent stream per function/family (CLI labels): one family
 				// generating more values never shifts what another one generates.
-				results.push(...(await run(target, keypair, server, scan.udtRegistry, options.context, rng.fork(`${fn.name}:${family}`))));
+				const vectors = await run(target, keypair, server, scan.udtRegistry, options.context, rng.fork(`${fn.name}:${family}`));
+				results.push(...vectors.map(v => ({...v, family})));
 			} catch (error) {
 				operationalErrors.push(`${fn.name}/${family}: ${error instanceof Error ? error.message : String(error)}`);
 			}
@@ -181,14 +189,18 @@ export async function runFuzz(scan: ScanResult, options: FuzzOptions, reportId: 
 			raw: r.result.rawErrorCode,
 			inputs: inputsWithValues(r, args),
 			args,
+			family: r.family,
+			outcome: vectorOutcome(r.result),
 		};
 	});
 	// In execution order, so runs can be compared vector by vector, not only by their findings.
 	const invocations: Invocation[] = rows.map(r => ({
 		functionName: r.functionName,
 		vectorName: r.vectorName,
+		family: r.family,
 		inputs: r.inputs,
 		signal: r.raw === 'EXCEPTION' ? 'OPERATIONAL_ERROR' : r.signal,
+		outcome: r.outcome,
 	}));
 	// A tool/network failure is not a finding about the contract.
 	const operational = rows.filter(r => r.raw === 'EXCEPTION');
