@@ -102,6 +102,7 @@ export async function fuzzAccessVectors(
 			target,
 			vectorName: 'UNAUTHORIZED_CALL',
 			result: parsed,
+			args: baselineArgs,
 			inputs: baselineProvenance,
 		});
 	}
@@ -129,6 +130,7 @@ export async function fuzzAccessVectors(
 			target,
 			vectorName: 'REINIT_ATTACK',
 			result: parsed,
+			args: baselineArgs,
 			inputs: baselineProvenance,
 		});
 	}
@@ -167,6 +169,7 @@ export async function fuzzAccessVectors(
 				target,
 				vectorName: 'SELF_CALL_ATTACK',
 				result: parsed,
+				args: args as xdr.ScVal[],
 				inputs: (traced as TracedInput[]).map(t => t.provenance),
 			});
 		}
@@ -210,6 +213,7 @@ export async function fuzzAccessVectors(
 			target,
 			vectorName: 'UNAUTHORIZED_ADDR_CALL',
 			result: parsed,
+			args: baselineArgs,
 			inputs: baselineProvenance,
 		});
 	}

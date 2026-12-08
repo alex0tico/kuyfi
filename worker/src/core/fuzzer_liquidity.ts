@@ -245,6 +245,7 @@ export async function fuzzLiquidityVectors(
 			target,
 			vectorName,
 			result: parsed,
+			args,
 			inputs: traced.map(t => t.provenance),
 		});
 	}

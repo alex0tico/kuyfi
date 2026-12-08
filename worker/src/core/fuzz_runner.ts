@@ -1,4 +1,5 @@
 import {Networks} from '@stellar/stellar-sdk';
+import {toCliArg} from './cli_args.js';
 import {unusedContextKeys} from './context_config.js';
 import type {ContextConfig} from './context_config.js';
 import {isAdminFunctionByName, fuzzAccessVectors} from './fuzzer_access.js';
@@ -7,7 +8,7 @@ import {fuzzLiquidityVectors} from './fuzzer_liquidity.js';
 import {fuzzMathVectors} from './fuzzer_math.js';
 import type {FuzzResult, FuzzTarget} from './fuzzer_math.js';
 import {evaluateGate, NO_VECTOR_CAUSE} from './gate.js';
-import {HARD_MAX_VECTORS} from './guards.js';
+import {containsSecretKey, HARD_MAX_VECTORS} from './guards.js';
 import {TESTNET_RPC_URL} from './network.js';
 import {auditProvenance} from './provenance.js';
 import type {InputProvenance, InvocationAudit} from './provenance.js';
@@ -15,6 +16,7 @@ import {SCHEMA_VERSION, TOOL} from './public_scan.js';
 import type {Severity, VulnerabilitySignal} from './result_parser.js';
 import {BudgetedServer, NOT_RUN} from './router.js';
 import type {ScanResult} from './scanner.js';
+import type {UdtRegistry} from './udt_registry.js';
 import {Rng, resolveSeed} from './seed.js';
 
 /** Subrequests used before fuzzing starts: the contract instance + code lookups. */
@@ -65,12 +67,24 @@ function usedContextKeys(results: FuzzResult[]): string[] {
 	return [...keys].sort();
 }
 
+/** The provenance of one argument plus, when the CLI can write it, the value that was sent. */
+export type ReportInput = InputProvenance & {value?: string};
+
+/** `value` is the only field added here: parity.mjs compares every other field of an input. */
+function inputsWithValues(r: FuzzResult, registry: UdtRegistry): ReportInput[] {
+	return (r.inputs ?? []).map((input, i) => {
+		const arg = toCliArg(r.args[i]!, r.target.params[i]!.type, registry);
+		// A context saved before set_context refused secret keys may still hold one.
+		return arg.ok && !containsSecretKey(arg.raw) ? {...input, value: arg.raw} : input;
+	});
+}
+
 /** One executed vector, with or without a finding. */
 export interface Invocation {
 	functionName: string;
 	vectorName: string;
-	/** One provenance entry per argument, in parameter order. */
-	inputs: InputProvenance[];
+	/** One entry per argument, in parameter order. */
+	inputs: ReportInput[];
 	/** OPERATIONAL_ERROR (same name as the CLI): the tool or network failed, so it says nothing about the contract. */
 	signal: VulnerabilitySignal | 'OPERATIONAL_ERROR';
 }
@@ -94,8 +108,8 @@ interface Row {
 	signal: VulnerabilitySignal;
 	severity: Severity;
 	details: string;
-	/** Provenance of every argument of the invocation, in parameter order. */
-	inputs: InputProvenance[];
+	/** Every argument of the invocation, in parameter order. */
+	inputs: ReportInput[];
 }
 
 /** What makes a run incomplete. NOT_EVALUATED, inconclusive and SECURE vectors never do. */
@@ -152,7 +166,7 @@ export async function runFuzz(scan: ScanResult, options: FuzzOptions, reportId: 
 		severity: r.result.severity,
 		details: r.result.details,
 		raw: r.result.rawErrorCode,
-		inputs: r.inputs ?? [],
+		inputs: inputsWithValues(r, scan.udtRegistry),
 	}));
 	// In execution order, so runs can be compared vector by vector, not only by their findings.
 	const invocations: Invocation[] = rows.map(r => ({

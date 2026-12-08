@@ -3,6 +3,7 @@ import {Client} from '@modelcontextprotocol/client';
 import {InMemoryTransport, McpServer} from '@modelcontextprotocol/server';
 import {Address, Keypair, rpc as SorobanRpc, StrKey, type Transaction} from '@stellar/stellar-sdk';
 import {afterEach, describe, expect, it, vi} from 'vitest';
+import {containsSecretKey} from '../src/core/guards.js';
 import {scanWasmBytes} from '../src/core/scanner.js';
 import {fuzzContractInput} from '../src/schemas.js';
 import {fuzzContract, getReport, setContext, type ToolContext} from '../src/tools.js';
@@ -58,6 +59,14 @@ describe('fuzz_contract with context_id', () => {
 		const stored = json(await getReport(makeCtx(kv), {report_id: r.report_id}));
 		expect(stored.contextId).toBe(contextId);
 		expect(stored.findings).toEqual(r.findings);
+
+		// The values of set_context are in the owner's report, and no secret key is.
+		type Input = {configKey?: string; value?: string};
+		const inputs: Input[] = [...stored.findings, ...stored.invocations].flatMap((e: {inputs: Input[]}) => e.inputs);
+		const valuesOf = (key: string) => [...new Set(inputs.filter(i => i.configKey === key).map(i => i.value))];
+		expect(valuesOf('roles.admin')).toEqual([ADMIN]);
+		expect(valuesOf('knownValues.value')).toEqual(['1000']);
+		expect(containsSecretKey(stored)).toBe(false);
 	});
 
 	it("uses the context's fixed seed, so two runs repeat the same test data", async () => {

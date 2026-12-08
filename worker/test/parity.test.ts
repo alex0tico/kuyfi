@@ -106,3 +106,16 @@ describe('parity comparator', () => {
 		}
 	});
 });
+
+describe('parity comparator with the sent value on one side only', () => {
+	const withValue = (list: Array<{inputs: object[]}>) => list.map(v => ({...v, inputs: v.inputs.map(i => ({...i, value: '170141183460469231731687303715884105727'}))}));
+
+	it('reports no difference when only the MCP report carries values', () => {
+		const {cli, mcp} = example();
+		mcp.invocations = withValue(mcp.invocations) as typeof mcp.invocations;
+		const result = compareReports(cli, mcp);
+		expect(result.parity).toBe(true);
+		expect(result.differences).toEqual([]);
+		expect(result.missing.join('\n')).toContain('sent value: absent in at least one report for 3 of 3 inputs');
+	});
+});

@@ -195,6 +195,7 @@ export async function fuzzFeeVectors(
 				target,
 				vectorName,
 				result: parsed,
+				args,
 				inputs: traced.map(t => t.provenance),
 			});
 		}

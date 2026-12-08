@@ -1,6 +1,7 @@
 import {readFileSync} from 'node:fs';
-import {Address, Keypair, rpc as SorobanRpc, StrKey, type Transaction} from '@stellar/stellar-sdk';
+import {Address, Keypair, rpc as SorobanRpc, StrKey, type Transaction, xdr} from '@stellar/stellar-sdk';
 import {afterEach, describe, expect, it, vi} from 'vitest';
+import {toCliArg} from '../src/core/cli_args.js';
 import {parseContextConfig} from '../src/core/context_config.js';
 import {runFuzz} from '../src/core/fuzz_runner.js';
 import {isValidProvenance} from '../src/core/provenance.js';
@@ -211,5 +212,54 @@ describe('runFuzz provenance definition', () => {
 		const report = await runFuzz(await scan(), {...options, seed: 7}, REPORT_ID, NOW);
 		expect(report.provenance.definition).toMatch(/simulat/);
 		expect(report.provenance.definition).not.toMatch(/broadcast|campaign/i);
+	});
+});
+
+describe('runFuzz sent values', () => {
+	it('every input of every invocation and finding carries the value that was simulated', async () => {
+		const calls = recordSimulations();
+		const scanned = await scan();
+		const report = await runFuzz(scanned, {...options, seed: 42}, REPORT_ID, NOW);
+
+		expect(report.invocations.length).toBe(calls.length);
+		report.invocations.forEach((invocation, n) => {
+			const params = scanned.functions.find(f => f.name === invocation.functionName)!.params;
+			const sent = calls[n]!.args.map((a, i) => toCliArg(xdr.ScVal.fromXDR(a, 'base64'), params[i]!.type, scanned.udtRegistry));
+			expect(invocation.inputs.map(i => i.value)).toEqual(sent.map(a => (a.ok ? a.raw : undefined)));
+			expect(invocation.inputs.every(i => typeof i.value === 'string')).toBe(true);
+		});
+		expect(report.findings.length).toBeGreaterThan(0);
+		for (const f of report.findings) {
+			expect(f.inputs).toEqual(report.invocations.find(i => i.functionName === f.functionName && i.vectorName === f.vectorName)!.inputs);
+		}
+
+		// `value` is the one new field of an input: parity.mjs compares all the others.
+		const fields = new Set(report.invocations.flatMap(i => i.inputs.flatMap(input => Object.keys(input))));
+		expect([...fields].filter(k => !['param', 'rule', 'source', 'configKey', 'seeded', 'nested'].includes(k))).toEqual(['value']);
+	});
+
+	it('omits value, and only value, when the CLI cannot write the argument', async () => {
+		recordSimulations();
+		const scanned = await scan();
+		const symbol = {...scanned, functions: [{name: 'tag', params: [{name: 'label', type: xdr.ScSpecTypeDef.scSpecTypeSymbol()}], hasReturn: false, outputs: []}]};
+		const report = await runFuzz(symbol, {...options, seed: 1}, REPORT_ID, NOW);
+		const oversize = report.invocations.find(i => i.vectorName === 'label::OVERSIZE_SYMBOL')!;
+		expect(oversize.inputs[0]).toEqual({param: 'label', rule: 'attack:OVERSIZE_SYMBOL', source: 'type_boundary', seeded: true});
+		expect(report.invocations.find(i => i.vectorName === 'label::LONG_SYMBOL')!.inputs[0]!.value).toBe(`"${'a'.repeat(32)}"`);
+		// XDR cannot carry it either, so this vector never reaches the network.
+		expect(oversize.signal).toBe('OPERATIONAL_ERROR');
+	});
+
+	it('never writes a secret key, even from a context that was not checked', async () => {
+		recordSimulations();
+		const secret = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 7)).secret();
+		const scanned = await scan();
+		const text = {...scanned, functions: [{name: 'memo', params: [{name: 'note', type: xdr.ScSpecTypeDef.scSpecTypeString()}, {name: 'n', type: xdr.ScSpecTypeDef.scSpecTypeU32()}], hasReturn: false, outputs: []}]};
+		const context = parseContextConfig({version: 1, knownValues: {note: {type: 'string', value: `key ${secret}`}}});
+		const report = await runFuzz(text, {...options, seed: 1, context}, REPORT_ID, NOW);
+		const used = report.invocations.filter(i => i.inputs[0]!.configKey === 'knownValues.note');
+		expect(used.length).toBeGreaterThan(0);
+		for (const i of used) expect(i.inputs[0]).not.toHaveProperty('value');
+		expect(JSON.stringify(report)).not.toContain(secret);
 	});
 });

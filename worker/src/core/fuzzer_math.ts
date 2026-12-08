@@ -1,4 +1,5 @@
 import {Keypair, Networks} from '@stellar/stellar-sdk';
+import type {xdr} from '@stellar/stellar-sdk';
 import {rpc as SorobanRpc} from '@stellar/stellar-sdk';
 import {invokeContract} from './router.js';
 import {parseInvokeResult} from './result_parser.js';
@@ -24,6 +25,8 @@ export interface FuzzResult {
 	target: FuzzTarget;
 	vectorName: string;
 	result: ParsedResult;
+	/** The arguments sent, in parameter order. */
+	args: xdr.ScVal[];
 	/** One provenance entry per argument of this invocation. */
 	inputs?: InputProvenance[];
 }
@@ -97,6 +100,7 @@ export async function fuzzMathVectors(
 				target,
 				vectorName,
 				result: parsed,
+				args,
 				inputs: traced.map(t => t.provenance),
 			});
 		}
