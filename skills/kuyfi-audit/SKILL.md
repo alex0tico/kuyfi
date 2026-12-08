@@ -46,7 +46,7 @@ mkdir -p /path/to/project/.claude/skills && cp -r skills/kuyfi-audit /path/to/pr
 mkdir -p ~/.claude/skills && cp -r skills/kuyfi-audit ~/.claude/skills/
 ```
 
-Cursor (renamed Grok Build; this is its desktop Agents Window) loads skills from:
+Cursor (now Grok Build) loads skills in its desktop Agents Window from:
 
 - Project: `.cursor/skills/` or `.agents/skills/`
 - User: `~/.cursor/skills/` or `~/.agents/skills/`
