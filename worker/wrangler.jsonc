@@ -30,6 +30,8 @@
       "/authorize",
       "/callback",
       "/token",
+      "/tokens",
+      "/tokens/*",
       "/register",
       "/.well-known/*"
     ]
@@ -45,8 +47,13 @@
     // max_vectors=50 (the hard limit) runs in full plus the scan lookups.
     "SUBREQUEST_BUDGET": "100"
   },
+  // Invocation logs record each request with its headers. They are off so that an
+  // Authorization header can never be stored; console output is still logged.
   "observability": {
-    "enabled": true
+    "enabled": true,
+    "logs": {
+      "invocation_logs": false
+    }
   },
   "dev": {
     "port": 8788

@@ -2,6 +2,7 @@ import { env } from "cloudflare:workers";
 import type { AuthRequest, OAuthHelpers } from "@cloudflare/workers-oauth-provider";
 import { Hono } from "hono";
 import { Octokit } from "octokit";
+import { handleTokens, sessionCookie } from "./tokens_page";
 import { fetchUpstreamAuthToken, getUpstreamAuthorizeUrl, type Props } from "./utils";
 import {
 	addApprovedClient,
@@ -16,6 +17,24 @@ import {
 } from "./workers-oauth-utils";
 
 const app = new Hono<{ Bindings: Env & { OAUTH_PROVIDER: OAuthHelpers } }>();
+
+/** Marks a GitHub login started from /tokens, so /callback signs in the page instead of an MCP client. */
+const TOKENS_PAGE = "tokens";
+
+app.all("/tokens/*", (c) => tokensRoute(c.req.raw, c.env));
+app.all("/tokens", (c) => tokensRoute(c.req.raw, c.env));
+
+function tokensRoute(request: Request, bindings: Env) {
+	return handleTokens(request, {
+		kv: bindings.OAUTH_KV,
+		cookieKey: bindings.COOKIE_ENCRYPTION_KEY,
+		startLogin: async (from) => {
+			const { stateToken } = await createOAuthState({ kuyfiPage: TOKENS_PAGE } as unknown as AuthRequest, bindings.OAUTH_KV);
+			const { setCookie } = await bindStateToSession(stateToken);
+			return redirectToGithub(from, stateToken, { "Set-Cookie": setCookie });
+		},
+	});
+}
 
 app.get("/authorize", async (c) => {
 	const oauthReqInfo = await c.env.OAUTH_PROVIDER.parseAuthRequest(c.req.raw);
@@ -153,7 +172,8 @@ app.get("/callback", async (c) => {
 		return c.text("Internal server error", 500);
 	}
 
-	if (!oauthReqInfo.clientId) {
+	const forTokensPage = (oauthReqInfo as { kuyfiPage?: string }).kuyfiPage === TOKENS_PAGE;
+	if (!forTokensPage && !oauthReqInfo.clientId) {
 		return c.text("Invalid OAuth request data", 400);
 	}
 
@@ -170,6 +190,14 @@ app.get("/callback", async (c) => {
 	// Fetch the user info from GitHub
 	const user = await new Octokit({ auth: accessToken }).rest.users.getAuthenticated();
 	const { login, name, email } = user.data;
+
+	if (forTokensPage) {
+		// The GitHub token is not kept: the page only needs to know who signed in.
+		const headers = new Headers({ Location: "/tokens" });
+		headers.append("Set-Cookie", await sessionCookie(login, c.env.COOKIE_ENCRYPTION_KEY));
+		if (clearSessionCookie) headers.append("Set-Cookie", clearSessionCookie);
+		return new Response(null, { status: 302, headers });
+	}
 
 	// Return back to the MCP client a new token
 	const { redirectTo } = await c.env.OAUTH_PROVIDER.completeAuthorization({

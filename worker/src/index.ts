@@ -3,6 +3,7 @@ import OAuthProvider from "@cloudflare/workers-oauth-provider";
 import { McpServer } from "@modelcontextprotocol/server";
 import { createMcpHandler, getMcpAuthContext } from "agents/mcp/server";
 import { z } from "zod";
+import { resolveExternalToken, withoutAuthorization } from "./auth";
 import { GitHubHandler } from "./github-handler";
 import { durableJobRunner } from "./job_object";
 import { cancelJobInput, contractId, fuzzContractInput, getStatusInput, network, setContextInput, getReportInput } from "./schemas";
@@ -107,7 +108,7 @@ function createServer(): McpServer {
 const mcpHandler = createMcpHandler(createServer);
 const apiHandler = {
 	fetch(request: Request, bindings: Env, ctx: ExecutionContext) {
-		return mcpHandler(request, bindings, ctx);
+		return mcpHandler(withoutAuthorization(request), bindings, ctx);
 	},
 } satisfies ExportedHandler<Env>;
 
@@ -118,5 +119,7 @@ export default new OAuthProvider({
 	authorizeEndpoint: "/authorize",
 	clientRegistrationEndpoint: "/register",
 	defaultHandler: GitHubHandler as unknown as ExportedHandler,
+	// Personal access tokens from /tokens, besides the tokens the provider issues.
+	resolveExternalToken,
 	tokenEndpoint: "/token",
 });

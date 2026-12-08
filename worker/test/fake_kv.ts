@@ -5,6 +5,9 @@ export class FakeKv {
 	async get(key: string) {
 		return this.store.get(key) ?? null;
 	}
+	async list({prefix = ''}: {prefix?: string} = {}) {
+		return {keys: [...this.store.keys()].filter(name => name.startsWith(prefix)).map(name => ({name})), list_complete: true};
+	}
 	async delete(key: string) {
 		this.store.delete(key);
 		this.ttl.delete(key);
