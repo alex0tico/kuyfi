@@ -52,10 +52,9 @@ export type UdtRegistry = Map<string, UdtDef>;
  * ScSpecEntry[] the scanner already decodes). Structs, unions, and enums are
  * all captured here.
  *
- * scSpecEntryUdtErrorEnumV0 (#[contracterror] enums, used only as a
- * function's Result::Err payload type, never as an input parameter shape we
- * construct fuzz values for) and scSpecEntryEventV0 are intentionally not
- * resolved into this registry — not value shapes this fuzzer sends as input.
+ * scSpecEntryUdtErrorEnumV0 (#[contracterror] enums) and scSpecEntryEventV0 are
+ * intentionally not resolved into this registry — not value shapes this fuzzer
+ * sends as input. Error enums are read apart, by buildErrorNames().
  */
 export function buildUdtRegistry(entries: AnyTypeDef[]): UdtRegistry {
 	const registry: UdtRegistry = new Map();
@@ -101,4 +100,32 @@ export function buildUdtRegistry(entries: AnyTypeDef[]): UdtRegistry {
 	}
 
 	return registry;
+}
+
+/** Contract error code -> case name, from the contract's own spec. */
+export type ErrorNames = ReadonlyMap<number, string>;
+
+/**
+ * A spec may declare several error enums (some copied from contracts it
+ * imports). A code they name differently, or with something that is not an
+ * identifier, gets no name: a number is better than a guess.
+ */
+export function buildErrorNames(entries: AnyTypeDef[]): ErrorNames {
+	const found = new Map<number, Set<string>>();
+	for (const e of entries) {
+		if (e.switch().name !== 'scSpecEntryUdtErrorEnumV0') continue;
+		for (const c of e.udtErrorEnumV0().cases() as AnyTypeDef[]) {
+			const code = c.value() as number;
+			found.set(code, (found.get(code) ?? new Set()).add(String(c.name())));
+		}
+	}
+
+	const names = new Map<number, string>();
+	for (const [code, candidates] of found) {
+		const [name] = candidates;
+		// The contract's author writes this text and it reaches the report: identifiers only.
+		if (candidates.size === 1 && /^\w+$/.test(name!)) names.set(code, name!);
+	}
+
+	return names;
 }

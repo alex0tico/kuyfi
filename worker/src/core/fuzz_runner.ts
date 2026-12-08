@@ -190,7 +190,7 @@ export async function runFuzz(scan: ScanResult, options: FuzzOptions, reportId: 
 			inputs: inputsWithValues(r, args),
 			args,
 			family: r.family,
-			outcome: vectorOutcome(r.result),
+			outcome: vectorOutcome(r.result, scan.errorNames),
 		};
 	});
 	// In execution order, so runs can be compared vector by vector, not only by their findings.

@@ -1,8 +1,8 @@
 import {Buffer} from 'node:buffer';
 import {rpc as SorobanRpc, xdr} from '@stellar/stellar-sdk';
 import {readCustomSections, WasmFormatError} from './wasm_sections.js';
-import {buildUdtRegistry} from './udt_registry.js';
-import type {UdtRegistry} from './udt_registry.js';
+import {buildErrorNames, buildUdtRegistry} from './udt_registry.js';
+import type {ErrorNames, UdtRegistry} from './udt_registry.js';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyTypeDef = any;
@@ -31,6 +31,8 @@ export interface ScanResult {
 	bytecodeSize: number;
 	functions: ScannedFunction[];
 	udtRegistry: UdtRegistry;
+	/** Names of the contract's own error codes; empty when its spec declares none. */
+	errorNames: ErrorNames;
 }
 
 export type ScanErrorCode =
@@ -68,6 +70,7 @@ export function isValidContractId(id: string): boolean {
 export function parseContractSpecSection(specSectionBytes: Uint8Array): {
 	functions: ScannedFunction[];
 	udtRegistry: UdtRegistry;
+	errorNames: ErrorNames;
 } {
 	let offset = 0;
 	const entries: xdr.ScSpecEntry[] = [];
@@ -116,7 +119,7 @@ export function parseContractSpecSection(specSectionBytes: Uint8Array): {
 			};
 		});
 
-	return {functions, udtRegistry};
+	return {functions, udtRegistry, errorNames: buildErrorNames(entries)};
 }
 
 /**
@@ -143,13 +146,14 @@ export function scanWasmBytes(
 		throw new ScanError('XDR_ALIGN_FAILURE', 'XDR_ALIGN_FAILURE');
 	}
 
-	const {functions, udtRegistry} = parseContractSpecSection(specSection);
+	const {functions, udtRegistry, errorNames} = parseContractSpecSection(specSection);
 
 	return {
 		contractId,
 		bytecodeSize: wasmBytecode.length,
 		functions,
 		udtRegistry,
+		errorNames,
 	};
 }
 

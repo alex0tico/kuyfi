@@ -1,5 +1,6 @@
 import type {ParsedResult} from './result_parser.js';
 import type {DiagnosticTraceAnalysis} from './trace_analyzer.js';
+import type {ErrorNames} from './udt_registry.js';
 
 /** The CLI's names (VECTOR_FAMILIES). The Worker runs no call_order: a simulation keeps no state between calls. */
 export type VectorFamily = 'math' | 'access' | 'fee' | 'liquidity';
@@ -14,6 +15,8 @@ export interface VectorOutcome {
 	blockedBy?: string;
 	/** Its code, e.g. `Contract#1` or `scecArithDomain`. */
 	code?: string | null;
+	/** Name of that code in the contract's own error enum; only for rejected_by_contract. The CLI has no such field. */
+	errorName?: string;
 	/** Why the call did not run, or why a contract error is not counted as this contract's rejection. */
 	reason?: string;
 }
@@ -35,8 +38,14 @@ function raisedByRoot({errors, callFrames, rootCall, nestedCallCount}: Diagnosti
 	return !errors.some(e => e.category === 'CONTRACT' && e.code === last.code && e.contractId !== root);
 }
 
-/** Port of vectorOutcome() in the CLI's reporter.ts, plus `category` and `reason`. */
-export function vectorOutcome({rawErrorCode, details, evidence}: Pick<ParsedResult, 'rawErrorCode' | 'details' | 'evidence'>): VectorOutcome {
+/**
+ * Port of vectorOutcome() in the CLI's reporter.ts, plus `category`, `errorName` and `reason`.
+ * `errorNames` comes from the spec of the invoked contract, so it only names its own errors.
+ */
+export function vectorOutcome(
+	{rawErrorCode, details, evidence}: Pick<ParsedResult, 'rawErrorCode' | 'details' | 'evidence'>,
+	errorNames: ErrorNames = new Map(),
+): VectorOutcome {
 	const notRun = (reason: string): VectorOutcome => ({category: 'not_run', result: 'not_run', reason});
 	if (rawErrorCode === 'TIMEOUT') return notRun('timeout');
 	if (rawErrorCode === 'EXCEPTION') {
@@ -50,5 +59,7 @@ export function vectorOutcome({rawErrorCode, details, evidence}: Pick<ParsedResu
 	const rejected = {result: 'rejected' as const, blockedBy: last?.category ?? 'none', code: last?.code ?? null};
 	if (last?.category === 'WASM_VM') return {category: 'vm_error', ...rejected};
 	if (last?.category !== 'CONTRACT') return {category: 'rejected_other', ...rejected};
-	return raisedByRoot(evidence.trace) ? {category: 'rejected_by_contract', ...rejected} : {category: 'rejected_other', ...rejected, reason: NESTED_REASON};
+	if (!raisedByRoot(evidence.trace)) return {category: 'rejected_other', ...rejected, reason: NESTED_REASON};
+	const errorName = errorNames.get(Number(/^Contract#(\d+)$/.exec(last.code ?? '')?.[1]));
+	return {category: 'rejected_by_contract', ...rejected, ...(errorName ? {errorName} : {})};
 }

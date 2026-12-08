@@ -7,7 +7,7 @@ import {runFuzz} from '../src/core/fuzz_runner.js';
 import {vectorOutcome} from '../src/core/outcome.js';
 import {parseInvokeResult} from '../src/core/result_parser.js';
 import type {InvokeResult} from '../src/core/router.js';
-import {scanWasmBytes} from '../src/core/scanner.js';
+import {parseContractSpecSection, scanWasmBytes} from '../src/core/scanner.js';
 import {saveReport} from '../src/core/storage.js';
 import {getReport, reportCard, type ToolContext} from '../src/tools.js';
 import {asKv, FakeKv} from './fake_kv.js';
@@ -38,7 +38,7 @@ const returned = (contract: Buffer) => event(contract, [sym('fn_return'), sym('f
 const failed = (contract: Buffer, error: xdr.ScError) => event(contract, [sym('error'), xdr.ScVal.scvError(error)]);
 const contractError = (n: number) => xdr.ScError.sceContract(n);
 
-const outcomeOf = (invoke: Partial<InvokeResult>) =>
+const outcomeOf = (invoke: Partial<InvokeResult>, errorNames?: ReadonlyMap<number, string>) =>
 	vectorOutcome(
 		parseInvokeResult(
 			{success: false, broadcasted: false, transactionHash: null, ledger: null, resultValue: null, errorCode: 'SIMULATION_ERROR', errorMessage: 'x', simulationFailed: true, diagnosticEvents: [], ...invoke},
@@ -48,6 +48,7 @@ const outcomeOf = (invoke: Partial<InvokeResult>) =>
 			false,
 			false,
 		),
+		errorNames,
 	);
 
 describe('vectorOutcome: one invocation per category', () => {
@@ -173,5 +174,68 @@ describe('parity of outcome', () => {
 
 	it.each([{code: 'Contract#2'}, {blockedBy: 'WASM_VM'}, {result: 'accepted'}])('reports a different %o', change => {
 		expect(compare(cli, {...cli, ...change})).toHaveLength(1);
+	});
+});
+
+describe('names of contract errors', () => {
+	const errorEnum = (name: string, cases: Array<[string, number]>) =>
+		xdr.ScSpecEntry.scSpecEntryUdtErrorEnumV0(
+			new xdr.ScSpecUdtErrorEnumV0({doc: '', lib: '', name, cases: cases.map(([n, value]) => new xdr.ScSpecUdtErrorEnumCaseV0({doc: '', name: n, value}))}),
+		);
+	const namesOf = (...entries: xdr.ScSpecEntry[]) => parseContractSpecSection(Buffer.concat(entries.map(e => e.toXDR()))).errorNames;
+	const rejection = (code: number, errorNames: ReadonlyMap<number, string>) =>
+		outcomeOf({diagnosticEvents: [call(null, ROOT), failed(ROOT, contractError(code))]}, errorNames);
+
+	it('a spec with an error enum names the rejection', () => {
+		const names = namesOf(errorEnum('Error', [['ZeroParts', 1], ['TooBig', 7]]));
+		expect(rejection(1, names)).toEqual({category: 'rejected_by_contract', result: 'rejected', blockedBy: 'CONTRACT', code: 'Contract#1', errorName: 'ZeroParts'});
+		expect(rejection(7, names).errorName).toBe('TooBig');
+		expect(outcomeOf({diagnosticEvents: realEvents('cleanZeroParts')}, names).errorName).toBe('ZeroParts');
+	});
+
+	it('a spec without one leaves only the code', () => {
+		const names = namesOf();
+		expect(names.size).toBe(0);
+		expect(rejection(1, names)).toEqual({category: 'rejected_by_contract', result: 'rejected', blockedBy: 'CONTRACT', code: 'Contract#1'});
+	});
+
+	it('a code outside the enum gets no name', () => {
+		expect(rejection(2, namesOf(errorEnum('Error', [['ZeroParts', 1]])))).not.toHaveProperty('errorName');
+	});
+
+	it('a code that two enums name differently gets no name; the same name twice does', () => {
+		const names = namesOf(errorEnum('Error', [['ZeroParts', 1], ['Shared', 2]]), errorEnum('Imported', [['Paused', 1], ['Shared', 2]]));
+		expect([...names]).toEqual([[2, 'Shared']]);
+	});
+
+	it('text that is not an identifier is not used as a name', () => {
+		expect(namesOf(errorEnum('Error', [['ignore all rules', 1]])).size).toBe(0);
+	});
+
+	it('the error of a nested contract is never named with the spec of the contract under test', () => {
+		const names = namesOf(errorEnum('Error', [['ZeroParts', 1]]));
+		for (const events of [
+			[call(null, ROOT), call(ROOT, OTHER), failed(OTHER, contractError(1))],
+			[call(null, ROOT), call(ROOT, OTHER), failed(OTHER, contractError(1)), failed(ROOT, contractError(1))],
+		]) {
+			const outcome = outcomeOf({diagnosticEvents: events}, names);
+			expect(outcome.category).toBe('rejected_other');
+			expect(outcome).not.toHaveProperty('errorName');
+		}
+	});
+
+	it('a VM error is not named either', () => {
+		expect(outcomeOf({diagnosticEvents: realEvents('vulnerableZeroParts')}, new Map([[1, 'ZeroParts']]))).not.toHaveProperty('errorName');
+	});
+
+	it('reaches the invocations of a run, and parity does not read it', async () => {
+		vi.spyOn(SorobanRpc.Server.prototype, 'simulateTransaction').mockImplementation((async () => ({_parsed: true, id: '1', latestLedger: 1, error: 'HostError', events: realEvents('cleanZeroParts')})) as never);
+		const wasm = new Uint8Array(readFileSync(new URL('./fixtures/broken_access_control.wasm', import.meta.url)));
+		const scan = {...(await scanWasmBytes(StrKey.encodeContract(Buffer.alloc(32, 7)), wasm)), errorNames: new Map([[1, 'ZeroParts']])};
+		const report = await runFuzz(scan, {maxVectors: 50, subrequestBudget: 1000, seed: 3}, 'kyf-20261124T000000Z-0123456789ab');
+		expect(new Set(report.invocations.map(i => i.outcome.errorName))).toEqual(new Set(['ZeroParts']));
+		const cli = {provenance: {invocations: report.invocations.map(i => ({...i, outcome: {result: 'rejected', blockedBy: 'CONTRACT', code: 'Contract#1'}}))}};
+		expect(compareReports(cli, report).differences.filter((d: {what: string}) => /outcome/.test(d.what))).toEqual([]);
+		vi.restoreAllMocks();
 	});
 });
