@@ -1,4 +1,5 @@
 import {Networks} from '@stellar/stellar-sdk';
+import type {Keypair} from '@stellar/stellar-sdk';
 import {toCliArg} from './cli_args.js';
 import type {CliArg} from './cli_args.js';
 import {unusedContextKeys} from './context_config.js';
@@ -14,7 +15,7 @@ import {evaluateGate, NO_VECTOR_CAUSE} from './gate.js';
 import {groupFindings} from './grouped_findings.js';
 import {containsSecretKey, HARD_MAX_VECTORS} from './guards.js';
 import {TESTNET_RPC_URL} from './network.js';
-import {vectorOutcome} from './outcome.js';
+import {BLOCKED_BEFORE_ACCESS, rejectedByAccessControl, vectorOutcome} from './outcome.js';
 import type {VectorFamily, VectorOutcome} from './outcome.js';
 import {auditProvenance} from './provenance.js';
 import type {InputProvenance, InvocationAudit} from './provenance.js';
@@ -25,6 +26,7 @@ import {BudgetedServer, NOT_RUN} from './router.js';
 import type {ScanResult} from './scanner.js';
 import type {DiagnosticTraceAnalysis} from './trace_analyzer.js';
 import type {UdtRegistry} from './udt_registry.js';
+import {zeroBaselineNotes, ZERO_BASELINE_NOTE} from './zero_baseline.js';
 import {Rng, resolveSeed} from './seed.js';
 
 /** Subrequests used before fuzzing starts: the contract instance + code lookups. */
@@ -145,6 +147,69 @@ export function incompleteCauses(run: {vectorsExecuted: number; skippedByLimit: 
 	return causes;
 }
 
+const FUZZERS = [
+	['math', fuzzMathVectors],
+	['access', fuzzAccessVectors],
+	['fee', fuzzFeeVectors],
+	['liquidity', fuzzLiquidityVectors],
+] as const;
+
+const targetOf = (scan: ScanResult, fn: ScanResult['functions'][number]): FuzzTarget => ({
+	contractId: scan.contractId,
+	functionName: fn.name,
+	params: fn.params,
+	isAdminFunction: isAdminFunctionByName(fn.name),
+});
+
+/**
+ * How many vectors of each function and family run. Slots are dealt one family
+ * at a time, so every family with vectors gets one before any gets a second;
+ * inside a family they go in function order. With a budget that covers
+ * everything, that is every vector.
+ */
+export function shareBudget(counts: number[][], budget: number): number[][] {
+	const quotas = counts.map(row => row.map(() => 0));
+	const families = counts[0]?.length ?? 0;
+	let left = budget;
+	let dealt = true;
+	while (left > 0 && dealt) {
+		dealt = false;
+		for (let family = 0; family < families && left > 0; family++) {
+			const fn = counts.findIndex((row, i) => quotas[i]![family]! < row[family]!);
+			if (fn === -1) continue;
+			quotas[fn]![family]!++;
+			left--;
+			dealt = true;
+		}
+	}
+
+	return quotas;
+}
+
+/** Vectors each function and family would generate, without calling anything. */
+async function countVectors(scan: ScanResult, options: FuzzOptions, keypair: Keypair, rng: Rng): Promise<number[][]> {
+	// A budget of zero: every vector is refused before it reaches the network.
+	const dryRun = new BudgetedServer(TESTNET_RPC_URL, 0);
+	const counts: number[][] = [];
+	for (const fn of scan.functions) {
+		const row: number[] = [];
+		for (const [family, run] of FUZZERS) {
+			const before = dryRun.simulationsSkipped;
+			try {
+				await run(targetOf(scan, fn), keypair, dryRun, scan.udtRegistry, options.context, rng.fork(`${fn.name}:${family}`));
+			} catch {
+				// The real pass meets the same failure and records it.
+			}
+
+			row.push(dryRun.simulationsSkipped - before);
+		}
+
+		counts.push(row);
+	}
+
+	return counts;
+}
+
 export async function runFuzz(scan: ScanResult, options: FuzzOptions, reportId: string, now: Date = new Date()) {
 	const allowed = simulationAllowance(options.maxVectors, options.subrequestBudget);
 	const server = new BudgetedServer(TESTNET_RPC_URL, allowed);
@@ -157,21 +222,12 @@ export async function runFuzz(scan: ScanResult, options: FuzzOptions, reportId: 
 	const operationalErrors: string[] = [];
 	const tallies: VectorTally[] = [];
 
-	for (const fn of scan.functions) {
-		const target: FuzzTarget = {
-			contractId: scan.contractId,
-			functionName: fn.name,
-			params: fn.params,
-			isAdminFunction: isAdminFunctionByName(fn.name),
-		};
-		const fuzzers = [
-			['math', fuzzMathVectors],
-			['access', fuzzAccessVectors],
-			['fee', fuzzFeeVectors],
-			['liquidity', fuzzLiquidityVectors],
-		] as const;
-		for (const [family, run] of fuzzers) {
+	const quotas = shareBudget(await countVectors(scan, options, keypair, rng), allowed);
+	for (const [i, fn] of scan.functions.entries()) {
+		const target = targetOf(scan, fn);
+		for (const [j, [family, run]] of FUZZERS.entries()) {
 			const {simulationsRun, simulationsSkipped} = server;
+			server.simulationLimit = simulationsRun + quotas[i]![j]!;
 			try {
 				// One independent stream per function/family (CLI labels): one family
 				// generating more values never shifts what another one generates.
@@ -189,17 +245,21 @@ export async function runFuzz(scan: ScanResult, options: FuzzOptions, reportId: 
 	const refused = results.filter(r => r.result.rawErrorCode === NOT_RUN);
 	const rows: Array<Row & {raw: string | null}> = executed.map(r => {
 		const args = cliArgs(r, scan.udtRegistry);
+		const outcome = vectorOutcome(r.result, scan.errorNames);
+		// Worker change: an access vector stopped by some other check is not SECURE.
+		const blocked = r.family === 'access' && r.result.signal === 'SECURE' && !rejectedByAccessControl(r.vectorName, r.result, outcome);
+		const error = [outcome.code, outcome.errorName].filter(Boolean).join(' ');
 		return {
 			functionName: r.result.functionName,
 			vectorName: r.result.vectorName,
-			signal: r.result.signal,
-			severity: r.result.severity,
-			details: r.result.details,
+			signal: blocked ? ('NOT_EVALUATED' as const) : r.result.signal,
+			severity: blocked ? ('INFO' as const) : r.result.severity,
+			details: blocked ? `${r.result.vectorName}: not evaluated, ${BLOCKED_BEFORE_ACCESS}${error ? ` (${error})` : ''}` : r.result.details,
 			raw: r.result.rawErrorCode,
 			inputs: inputsWithValues(r, args),
 			args,
 			family: r.family,
-			outcome: vectorOutcome(r.result, scan.errorNames),
+			outcome,
 			trace: r.result.evidence.trace,
 		};
 	});
@@ -212,6 +272,7 @@ export async function runFuzz(scan: ScanResult, options: FuzzOptions, reportId: 
 		signal: r.raw === 'EXCEPTION' ? 'OPERATIONAL_ERROR' : r.signal,
 		outcome: r.outcome,
 	}));
+	const zeroBaseline = zeroBaselineNotes(scan, rows);
 	// A tool/network failure is not a finding about the contract.
 	const operational = rows.filter(r => r.raw === 'EXCEPTION');
 	const classified = rows.filter(r => r.raw !== 'EXCEPTION');
@@ -296,6 +357,7 @@ export async function runFuzz(scan: ScanResult, options: FuzzOptions, reportId: 
 		coverage: {
 			families: familyCoverage(tallies, rows, allowed),
 			familiesNote: FAMILIES_NOTE,
+			...(zeroBaseline.length > 0 ? {zeroBaseline, zeroBaselineNote: ZERO_BASELINE_NOTE} : {}),
 			notEvaluated,
 			operationalErrors: [...operational.map(r => `${r.functionName}::${r.vectorName}: ${r.details}`), ...operationalErrors],
 			notRun: ['call-order sequences (they need state carried between calls, which a simulation does not keep)'],

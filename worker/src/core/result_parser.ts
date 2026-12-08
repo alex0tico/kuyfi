@@ -603,6 +603,20 @@ export function parseInvokeResult(
 		trace: analyzeDiagnosticTrace(result.diagnosticEvents),
 	};
 
+	// Worker change: the CLI reports this as an operational error. The input is
+	// what the vector set out to send, so nothing failed; there is no call to judge.
+	if (result.errorCode === 'NOT_SERIALIZABLE') {
+		return {
+			signal: 'NOT_EVALUATED',
+			severity: 'INFO',
+			details: `${vectorName}: not evaluable, an argument cannot be encoded in XDR, so no call was made`,
+			rawErrorCode: result.errorCode,
+			functionName,
+			vectorName,
+			evidence,
+		};
+	}
+
 	if (result.errorCode === 'TIMEOUT') {
 		return {
 			signal: 'TIMEOUT',

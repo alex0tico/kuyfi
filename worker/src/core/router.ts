@@ -44,13 +44,16 @@ export class BudgetedServer extends SorobanRpc.Server {
 
 	constructor(
 		url: string,
-		readonly simulationLimit: number,
+		/** Raised by the runner group by group, to share the budget between families. */
+		public simulationLimit: number,
 	) {
 		super(url, {allowHttp: false});
 	}
 }
 
 export const NOT_RUN = 'NOT_RUN';
+/** An argument XDR cannot carry (a symbol over 32 bytes): no call can be made. */
+export const NOT_SERIALIZABLE = 'NOT_SERIALIZABLE';
 
 export async function invokeContract(
 	params: InvokeParams,
@@ -80,6 +83,12 @@ export async function invokeContract(
 			)
 			.setTimeout(30)
 			.build();
+
+		try {
+			tx.toXDR();
+		} catch {
+			return {...notRun(), errorCode: NOT_SERIALIZABLE, errorMessage: 'an argument cannot be encoded in XDR'};
+		}
 
 		const sim = await server.simulateTransaction(tx);
 

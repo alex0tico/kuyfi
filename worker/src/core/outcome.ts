@@ -43,15 +43,13 @@ function raisedByRoot({errors, callFrames, rootCall, nestedCallCount}: Diagnosti
  * `errorNames` comes from the spec of the invoked contract, so it only names its own errors.
  */
 export function vectorOutcome(
-	{rawErrorCode, details, evidence}: Pick<ParsedResult, 'rawErrorCode' | 'details' | 'evidence'>,
+	{rawErrorCode, evidence}: Pick<ParsedResult, 'rawErrorCode' | 'evidence'>,
 	errorNames: ErrorNames = new Map(),
 ): VectorOutcome {
 	const notRun = (reason: string): VectorOutcome => ({category: 'not_run', result: 'not_run', reason});
 	if (rawErrorCode === 'TIMEOUT') return notRun('timeout');
-	if (rawErrorCode === 'EXCEPTION') {
-		// The SDK throws this while building the transaction: the call never left.
-		return notRun(details.includes('XDR Write Error') ? 'not serializable: an argument cannot be encoded' : 'operational error: tool or network failure');
-	}
+	if (rawErrorCode === 'NOT_SERIALIZABLE') return notRun('not serializable: an argument cannot be encoded');
+	if (rawErrorCode === 'EXCEPTION') return notRun('operational error: tool or network failure');
 
 	if (evidence.success) return {category: 'accepted', result: 'accepted'};
 
@@ -62,4 +60,33 @@ export function vectorOutcome(
 	if (!raisedByRoot(evidence.trace)) return {category: 'rejected_other', ...rejected, reason: NESTED_REASON};
 	const errorName = errorNames.get(Number(/^Contract#(\d+)$/.exec(last.code ?? '')?.[1]));
 	return {category: 'rejected_by_contract', ...rejected, ...(errorName ? {errorName} : {})};
+}
+
+/** Why an access vector that was rejected says nothing about permissions. */
+export const BLOCKED_BEFORE_ACCESS = 'rejected by a validation before reaching the access control';
+
+const PERMISSION_ERROR = /auth|admin|owner|permission|forbidden|denied|notallowed|access|role|signer/i;
+/** Names like AdminNotSet say that something is missing, not that the caller lacks a right. */
+const MISSING_STATE = /notset|notfound|missing|uninitiali[sz]ed|notinitiali[sz]ed/i;
+const REINIT_ERROR = /already_?(initiali[sz]ed|init|set)/i;
+
+/**
+ * Whether a rejected access vector was stopped by the check it was aimed at: a
+ * structural auth error, a contract error whose own name is about permissions,
+ * or, for REINIT_ATTACK, the "already initialized" guard. Anything else (an
+ * invalid amount, an error with no name) is not evidence about permissions.
+ */
+export function rejectedByAccessControl(vectorName: string, {details, evidence}: Pick<ParsedResult, 'details' | 'evidence'>, outcome: VectorOutcome): boolean {
+	if (evidence.trace.hasAuthError) return true;
+	// Without a trace only the error text is left.
+	if (evidence.trace.errors.length === 0) return /error\(auth,/i.test(details);
+	const name = outcome.errorName;
+	if (!name) return false;
+	if (vectorName === 'REINIT_ATTACK' && REINIT_ERROR.test(name)) return true;
+	return isPermissionError(name);
+}
+
+/** Whether a contract error's own name says the caller lacks a right. */
+export function isPermissionError(name: string): boolean {
+	return PERMISSION_ERROR.test(name) && !MISSING_STATE.test(name);
 }

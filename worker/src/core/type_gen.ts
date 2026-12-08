@@ -257,8 +257,26 @@ function buildUnionScVal(
 	return xdr.ScVal.scvVec([xdr.ScVal.scvSymbol(unionCase.name), ...payload]);
 }
 
+/** A tuple struct (`struct Pair(u32, u32)`) has fields named "0", "1", ... and is a vector on chain. */
+function isTupleStruct(fields: UdtField[]): boolean {
+	return fields.length > 0 && fields.every(f => /^\d+$/.test(f.name));
+}
+
+/** Fields in the order their values are encoded: by index for a tuple struct, else by name. */
+function encodingOrder(fields: UdtField[]): UdtField[] {
+	return isTupleStruct(fields)
+		? [...fields].sort((a, b) => Number(a.name) - Number(b.name))
+		: [...fields].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** The values of a struct, in encodingOrder, as the ScVal the contract expects. */
+function structScVal(fields: UdtField[], values: xdr.ScVal[]): xdr.ScVal {
+	if (isTupleStruct(fields)) return xdr.ScVal.scvVec(values);
+	return xdr.ScVal.scvMap(encodingOrder(fields).map((f, i) => new xdr.ScMapEntry({key: xdr.ScVal.scvSymbol(f.name), val: values[i]!})));
+}
+
 /**
- * Constructs a ScVal::Map representing a Soroban struct.
+ * Constructs the ScVal of a Soroban struct: a Map, or a Vec for a tuple struct.
  * Entries are sorted lexicographically by field name, as Soroban requires.
  * Returns null if any field is unresolvable — a struct is only ever sent as
  * a whole, so a single unresolvable field means the whole struct is unsafe
@@ -269,20 +287,14 @@ function buildStructScVal(
 	registry: UdtRegistry,
 	ctx: ResolveCtx,
 ): xdr.ScVal | null {
-	const sorted = [...fields].sort((a, b) => a.name.localeCompare(b.name));
-	const entries: xdr.ScMapEntry[] = [];
-	for (const f of sorted) {
+	const values: xdr.ScVal[] = [];
+	for (const f of encodingOrder(fields)) {
 		const v = baseline(f.type, registry, ctx);
 		if (v === null) return null;
-		entries.push(
-			new xdr.ScMapEntry({
-				key: xdr.ScVal.scvSymbol(f.name),
-				val: v,
-			}),
-		);
+		values.push(v);
 	}
 
-	return xdr.ScVal.scvMap(entries);
+	return structScVal(fields, values);
 }
 
 export interface AttackVector {
@@ -564,7 +576,7 @@ function structFieldAttackVectors(
 	const struct = buildStructScVal(def.fields, registry, ctx);
 	if (struct === null) return [];
 
-	const sorted = [...def.fields].sort((a, b) => a.name.localeCompare(b.name));
+	const sorted = encodingOrder(def.fields);
 	const vectors: AttackVector[] = [];
 
 	for (let i = 0; i < sorted.length; i++) {
@@ -572,20 +584,10 @@ function structFieldAttackVectors(
 		const fieldAttacks = attackVals(field.type, registry, ctx);
 
 		for (const attack of fieldAttacks) {
-			const entries = sorted.map((f, j) =>
-				j === i
-					? new xdr.ScMapEntry({
-							key: xdr.ScVal.scvSymbol(f.name),
-							val: attack.val,
-						})
-					: new xdr.ScMapEntry({
-							key: xdr.ScVal.scvSymbol(f.name),
-							val: baseline(f.type, registry, ctx)!,
-						}),
-			);
+			const values = sorted.map((f, j) => (j === i ? attack.val : baseline(f.type, registry, ctx)!));
 			vectors.push({
 				name: `${def.name}.${field.name}::${attack.name}`,
-				val: xdr.ScVal.scvMap(entries),
+				val: structScVal(def.fields, values),
 			});
 		}
 	}

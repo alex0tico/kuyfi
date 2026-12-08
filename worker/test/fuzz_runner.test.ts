@@ -247,7 +247,7 @@ describe('runFuzz sent values', () => {
 		expect(oversize.inputs[0]).toEqual({param: 'label', rule: 'attack:OVERSIZE_SYMBOL', source: 'type_boundary', seeded: true});
 		expect(report.invocations.find(i => i.vectorName === 'label::LONG_SYMBOL')!.inputs[0]!.value).toBe(`"${'a'.repeat(32)}"`);
 		// XDR cannot carry it either, so this vector never reaches the network.
-		expect(oversize.signal).toBe('OPERATIONAL_ERROR');
+		expect(oversize.signal).toBe('NOT_EVALUATED');
 	});
 
 	it('never writes a secret key, even from a context that was not checked', async () => {

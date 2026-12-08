@@ -222,9 +222,11 @@ describe('toCliArg: not expressible, never an exception', () => {
 		expect(reason(value, type)).toMatch(expected);
 	});
 
-	it('refuses the map the generator builds today for a tuple struct', () => {
+	it('writes the vector the generator builds for a tuple struct, and refuses a map', () => {
 		const sent = baseline(t.udt('Expiry'), registry)!;
-		expect(sent.switch().name).toBe('scvMap');
-		expect(reason(sent, t.udt('Expiry'))).toMatch(/sent as a map/);
+		expect(sent.switch().name).toBe('scvVec');
+		expect(toCliArg(sent, t.udt('Expiry'), registry).ok).toBe(true);
+		const asMap = V.scvMap([new xdr.ScMapEntry({key: V.scvSymbol('0'), val: V.scvU32(0)})]);
+		expect(reason(asMap, t.udt('Expiry'))).toMatch(/sent as a map/);
 	});
 });

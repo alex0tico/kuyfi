@@ -79,7 +79,7 @@ export function evaluateGate(input: GateInput, settings: GateSettings = {}) {
 	const causes = incomplete.filter(c => c !== NO_VECTOR_CAUSE);
 	if (causes.length > 0) sentences.push(`The run is incomplete: ${causes.join('; ')}.`);
 	const access = notEvaluated.filter(v => ACCESS_VECTORS.has(v.vectorName)).length;
-	if (access > 0) sentences.push(`Authorization was not evaluated: a simulation cannot show whether ${access} access vector(s) would be rejected.`);
+	if (access > 0) sentences.push(`Authorization was not evaluated: a simulation cannot show whether ${access} access vector(s) would be rejected for lack of permission.`);
 	const other = notEvaluated.length - access;
 	if (other > 0) sentences.push(`Some vectors were not evaluated (${other}).`);
 

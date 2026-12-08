@@ -48,6 +48,23 @@ export function compareReports(cli, mcp) {
 
 	const cliRuns = cli.provenance.invocations;
 	const mcpRuns = mcp.invocations;
+	// Deliberate departures of the MCP, by function::vector. Each one also moves a count.
+	const relabelled = new Set();
+	const unserializable = new Set();
+	const departure = (a, b) => {
+		if (b.signal !== 'NOT_EVALUATED') return null;
+		if (a.signal === 'SECURE' && b.family === 'access' && b.outcome?.result === 'rejected') {
+			relabelled.add(key(b));
+			return 'access vector rejected before reaching the access control: the MCP does not call it SECURE';
+		}
+
+		if (a.signal === 'OPERATIONAL_ERROR' && b.outcome?.reason?.startsWith('not serializable')) {
+			unserializable.add(key(b));
+			return 'an argument XDR cannot carry: the MCP calls it not evaluable, not an operational error';
+		}
+
+		return null;
+	};
 	sameSet('functions invoked', cliRuns.map(v => v.functionName), mcpRuns.map(v => v.functionName));
 	missing.push('function list: the MCP report does not list the contract functions, so only invoked functions are compared');
 
@@ -66,7 +83,9 @@ export function compareReports(cli, mcp) {
 		if (!b) continue;
 		same(`${name} times executed`, a.length, b.length);
 		for (let i = 0; i < Math.min(a.length, b.length); i++) {
-			same(`${name} signal`, a[i].signal, b[i].signal);
+			const why = departure(a[i], b[i]);
+			if (why) expected.push({what: `${name} signal`, cli: a[i].signal, mcp: b[i].signal, why});
+			else same(`${name} signal`, a[i].signal, b[i].signal);
 			// Like the sent value: compared only when both reports carry it.
 			vectorCount++;
 			for (const [field, view] of [['family', v => v], ['outcome', shared]]) {
@@ -115,15 +134,22 @@ export function compareReports(cli, mcp) {
 	same('count: vectors not run (limit)', cli.campaign?.refusedByBudget ?? 0, mcp.execution?.vectorsNotRun);
 	same('count: findings', cli.summary?.totalFindings, mcp.summary?.totalFindings);
 	same('count: findings by status', cli.summary?.byStatus, mcp.summary?.byStatus);
-	same('count: no finding', cliRuns.filter(v => v.signal === 'SECURE' || v.signal === 'PRECONDITION_FAIL').length, mcp.summary?.noFinding);
-	same('count: not evaluated', cliNotEvaluated.length, mcp.summary?.notEvaluated);
-	same('count: operational errors', cliOperational.length, mcp.summary?.operationalErrors);
+	// Counts the departures move, compared after moving the CLI's the same way.
+	for (const [what, a, b, moved] of [
+		['no finding', cliRuns.filter(v => v.signal === 'SECURE' || v.signal === 'PRECONDITION_FAIL').length, mcp.summary?.noFinding, -relabelled.size],
+		['not evaluated', cliNotEvaluated.length, mcp.summary?.notEvaluated, relabelled.size + unserializable.size],
+		['operational errors', cliOperational.length, mcp.summary?.operationalErrors, -unserializable.size],
+	]) {
+		if (moved !== 0 && a + moved === b) expected.push({what: `count: ${what}`, cli: a, mcp: b, why: 'follows from the vectors above'});
+		else same(`count: ${what}`, a, b);
+	}
 
-	sameSet('coverage: not evaluated', cliNotEvaluated.map(key), (mcp.coverage?.notEvaluated ?? []).map(key));
+	const departed = name => relabelled.has(name) || unserializable.has(name);
+	sameSet('coverage: not evaluated', cliNotEvaluated.map(key), (mcp.coverage?.notEvaluated ?? []).map(key).filter(n => !departed(n)));
 	// The MCP writes these as "function::vector: detail", or "function/family: detail" when a whole fuzzer failed.
 	sameSet(
 		'coverage: operational errors',
-		cliOperational.map(key),
+		cliOperational.map(key).filter(n => !unserializable.has(n)),
 		(mcp.coverage?.operationalErrors ?? []).map(line => line.split(/: /)[0]),
 	);
 	const idle = cli.coverage?.functionsWithZeroInvocations ?? [];
@@ -146,7 +172,7 @@ export function compareReports(cli, mcp) {
 }
 
 export function formatResult({parity, differences, expected, missing}) {
-	const show = d => ('onlyCli' in d ? `${d.what}: only CLI ${JSON.stringify(d.onlyCli)}, only MCP ${JSON.stringify(d.onlyMcp)}` : `${d.what}: CLI ${canonical(d.cli)}, MCP ${canonical(d.mcp)}`);
+	const show = d => ('onlyCli' in d ? `${d.what}: only CLI ${JSON.stringify(d.onlyCli)}, only MCP ${JSON.stringify(d.onlyMcp)}` : `${d.what}: CLI ${canonical(d.cli)}, MCP ${canonical(d.mcp)}${d.why ? ` (${d.why})` : ''}`);
 	const section = (title, lines) => [`${title} (${lines.length})`, ...lines.map(l => `  - ${l}`)];
 	return [
 		parity ? 'PARITY: no differences' : 'PARITY: differences found',

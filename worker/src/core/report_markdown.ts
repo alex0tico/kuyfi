@@ -141,6 +141,14 @@ function coverageSection({coverage}: StoredFuzzReport): string[] {
 	}
 
 	if (coverage.familiesNote) lines.push('', coverage.familiesNote);
+	if (coverage.zeroBaseline) {
+		lines.push('', '### Limited by a base value of 0', '', coverage.zeroBaselineNote ?? '', '');
+		for (const {functionName, blocked, neverCombined} of coverage.zeroBaseline) {
+			if (blocked) lines.push(`- ${inlineCode(functionName)}: ${blocked.vectors} vector(s) failed while ${blocked.params.map(inlineCode).join(', ')} held 0, which may be why.`);
+			if (neverCombined) lines.push(`- ${inlineCode(functionName)}: no vector gave two of ${neverCombined.map(inlineCode).join(', ')} a non-zero value, so their combination (an overflow, for example) was not tested.`);
+		}
+	}
+
 	return lines;
 }
 

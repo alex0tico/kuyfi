@@ -82,7 +82,7 @@ describe('vectorOutcome: one invocation per category', () => {
 
 	it.each([
 		['timeout', {errorCode: 'TIMEOUT'}, 'timeout'],
-		['not serializable', {errorCode: 'EXCEPTION', errorMessage: 'XDR Write Error: got 64 bytes, max allowed is 32'}, 'not serializable: an argument cannot be encoded'],
+		['not serializable', {errorCode: 'NOT_SERIALIZABLE'}, 'not serializable: an argument cannot be encoded'],
 		['operational error', {errorCode: 'EXCEPTION', errorMessage: 'fetch failed'}, 'operational error: tool or network failure'],
 	])('not run: %s', (_name, invoke, reason) => {
 		expect(outcomeOf(invoke)).toEqual({category: 'not_run', result: 'not_run', reason});
