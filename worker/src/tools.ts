@@ -4,7 +4,7 @@ import type {ContextConfig} from './core/context_config.js';
 import {runFuzz, SCAN_SUBREQUESTS} from './core/fuzz_runner.js';
 import {DEFAULT_FAIL_ON, evaluateGate, FAIL_ON_LEVELS} from './core/gate.js';
 import type {FailOn, GateSettings} from './core/gate.js';
-import {assertTestnet, parseContractId, parseMaxVectors, parseMode, parseSeed, testnetRpcUrl, ToolError} from './core/guards.js';
+import {assertTestnet, parseContractId, parseMaxVectors, parseMode, parseSeed, SECRET_KEY_MESSAGE, containsSecretKey, testnetRpcUrl, ToolError} from './core/guards.js';
 import {buildScanReport, toPublicFunction} from './core/public_scan.js';
 import {scanContract, ScanError} from './core/scanner.js';
 import type {ScanResult} from './core/scanner.js';
@@ -164,6 +164,8 @@ export function reportCard(ctx: ToolContext, args: {report_id: string}): Promise
 export function setContext(ctx: ToolContext, args: {context: unknown; seed?: number}): Promise<ToolResult> {
 	return guarded(async () => {
 		const login = requireLogin(ctx);
+		// First: later errors quote key names, and nothing holding a secret may be saved.
+		if (containsSecretKey(args)) throw new ToolError(SECRET_KEY_MESSAGE);
 		const seed = parseSeed(args.seed);
 		let context;
 		try {

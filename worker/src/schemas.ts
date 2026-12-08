@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { FAIL_ON_LEVELS } from "./core/gate.js";
+import { containsSecretKey, SECRET_KEY_MESSAGE } from "./core/guards.js";
 import { MAX_SEED } from "./core/seed.js";
 
 /**
@@ -36,7 +37,18 @@ export const contextInput = z
 	})
 	.describe('Campaign context, the same JSON as the "context" block of the Kuyfi CLI configuration.');
 
-export const setContextInput = z.strictObject({ context: contextInput, seed: seedInput });
+/**
+ * The secret-key check runs before the object is validated: the schema's own
+ * errors quote unknown key names, which could be the secret itself.
+ */
+export const setContextInput = z.preprocess(
+	(input, ctx) => {
+		if (!containsSecretKey(input)) return input;
+		ctx.addIssue({ code: "custom", message: SECRET_KEY_MESSAGE });
+		return z.NEVER;
+	},
+	z.strictObject({ context: contextInput, seed: seedInput }),
+);
 
 export const contractId = z.string().describe("Soroban contract address on Testnet (56 characters, starts with C).");
 export const network = z.string().optional().describe('Only "testnet" is supported; any other value is rejected.');

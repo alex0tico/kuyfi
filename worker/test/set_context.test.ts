@@ -1,7 +1,8 @@
 import {Client} from '@modelcontextprotocol/client';
 import {InMemoryTransport, McpServer} from '@modelcontextprotocol/server';
-import {Keypair} from '@stellar/stellar-sdk';
+import {Keypair, StrKey} from '@stellar/stellar-sdk';
 import {describe, expect, it} from 'vitest';
+import {SECRET_KEY_MESSAGE} from '../src/core/guards.js';
 import {loadContext} from '../src/core/storage.js';
 import {setContextInput} from '../src/schemas.js';
 import {MAX_CONTEXT_ENTRIES, setContext, type ToolContext} from '../src/tools.js';
@@ -85,6 +86,56 @@ describe('set_context', () => {
 	});
 });
 
+// Throwaway keys from constant bytes: never funded, used only to be refused.
+const SECRET = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 7)).secret();
+const CONTRACT = StrKey.encodeContract(Buffer.alloc(32, 5));
+const note = (value: string) => ({version: 1, knownValues: {memo: {type: 'string', value}}});
+
+const secretCases: Array<[string, unknown]> = [
+	['a first-level field', {version: 1, extra: SECRET}],
+	['a first-level key name', {version: 1, [SECRET]: true}],
+	['the version field', {version: SECRET}],
+	['a role', {version: 1, roles: {admin: SECRET}}],
+	['a role name', {version: 1, roles: {[SECRET]: ADMIN}}],
+	['a nested known value', note(SECRET)],
+	['a known value name', {version: 1, knownValues: {[SECRET]: {type: 'u32', value: 1}}}],
+	['a known value type', {version: 1, knownValues: {memo: {type: SECRET, value: 1}}}],
+	['a deeper structure', {version: 1, knownValues: {memo: {type: 'string', value: [{inner: [SECRET]}]}}}],
+	['text around it', note(`key=S${SECRET}AAAA`)],
+];
+
+/** No run of 8 characters of the key may appear: not the key, not a piece of it. */
+const expectNoPieceOfSecret = (output: string) => {
+	for (let i = 0; i + 8 <= SECRET.length; i++) expect(output).not.toContain(SECRET.slice(i, i + 8));
+};
+
+describe('set_context refuses Stellar secret keys', () => {
+	it.each(secretCases)('in %s, without repeating it, saving or using the quota', async (_where, context) => {
+		const kv = new FakeKv();
+		const r = await setContext(makeCtx(kv), {context});
+		expect(r.isError).toBe(true);
+		expect(text(r)).toBe(SECRET_KEY_MESSAGE);
+		expectNoPieceOfSecret(text(r));
+		expect(kv.store.size).toBe(0);
+	});
+
+	it('still accepts public G and C addresses, in roles, known values and text', async () => {
+		const r = await setContext(makeCtx(new FakeKv()), {
+			context: {
+				version: 1,
+				roles: {admin: ADMIN, token: CONTRACT},
+				knownValues: {to: {type: 'address', value: CONTRACT}, memo: {type: 'string', value: `${ADMIN} ${CONTRACT}`}},
+			},
+		});
+		expect(r.isError).toBeUndefined();
+	});
+
+	it('does not mistake an S... string with a wrong checksum for a key', async () => {
+		const r = await setContext(makeCtx(new FakeKv()), {context: note(`S${'A'.repeat(55)}`)});
+		expect(r.isError).toBeUndefined();
+	});
+});
+
 describe('set_context over MCP (real input schema)', () => {
 	const connect = async (kv: FakeKv) => {
 		const server = new McpServer({name: 'test', version: '0'});
@@ -100,6 +151,27 @@ describe('set_context over MCP (real input schema)', () => {
 		const r = await client.callTool({name: 'set_context', arguments: {context: valid, seed: 7}});
 		expect(r.isError).toBeFalsy();
 		expect(JSON.parse(text(r as never))).toMatchObject({seed: 7, keys: ['roles.admin', 'knownValues.amount']});
+	});
+
+	it('refuses a secret key before the schema can quote it', async () => {
+		const kv = new FakeKv();
+		const client = await connect(kv);
+		const calls: Array<Record<string, unknown>> = [...secretCases.map(([, context]) => ({context})), {context: valid, [SECRET]: 1}, {context: valid, seed: SECRET}];
+		for (const args of calls) {
+			const r = await client.callTool({name: 'set_context', arguments: args});
+			expect(r.isError).toBe(true);
+			expect(text(r as never)).toContain(SECRET_KEY_MESSAGE);
+			expectNoPieceOfSecret(JSON.stringify(r));
+		}
+
+		expect(kv.store.size).toBe(0);
+	});
+
+	it('still advertises the context and seed arguments', async () => {
+		const client = await connect(new FakeKv());
+		const [tool] = (await client.listTools()).tools;
+		expect(tool!.inputSchema).toMatchObject({type: 'object', required: ['context'], additionalProperties: false});
+		expect(Object.keys(tool!.inputSchema.properties!)).toEqual(['context', 'seed']);
 	});
 
 	it('refuses a misspelled key instead of silently dropping it', async () => {

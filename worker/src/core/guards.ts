@@ -59,6 +59,31 @@ export function testnetRpcUrl(): string {
 	return TESTNET_RPC_URL;
 }
 
+/** Fixed text: it must never quote the input, not even a fragment or the field that held it. */
+export const SECRET_KEY_MESSAGE =
+	'The input contains a Stellar secret key (S...). Remove it: Kuyfi never needs one. Use public addresses (G... or C...). Nothing was saved. Treat that key as exposed.';
+
+/** Every position is tried, so a key glued to other text is still found. The checksum rules out look-alikes. */
+const SECRET_CANDIDATE = /(?=(S[A-Z2-7]{55}))/g;
+
+/** True if any string or property name, at any depth, holds a Stellar secret key. */
+export function containsSecretKey(input: unknown): boolean {
+	// A stack, not recursion: the input is untrusted and may be nested very deeply.
+	const pending: unknown[] = [input];
+	while (pending.length > 0) {
+		const value = pending.pop();
+		if (typeof value === 'string') {
+			for (const match of value.matchAll(SECRET_CANDIDATE)) {
+				if (StrKey.isValidEd25519SecretSeed(match[1]!)) return true;
+			}
+		} else if (typeof value === 'object' && value !== null) {
+			for (const [key, child] of Object.entries(value)) pending.push(key, child);
+		}
+	}
+
+	return false;
+}
+
 /** Same range as the CLI's --seed: an integer from 0 to 2^32-1, never coerced. */
 export function parseSeed(value: number | undefined): number | undefined {
 	if (value === undefined) return undefined;
