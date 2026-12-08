@@ -219,7 +219,7 @@ Read together: classification work reduced one earlier false-positive class, whi
 
 > **REAL THIRD-PARTY STELLAR TESTNET CONTRACT.** A Testnet deployment attributed to `stellar/passkey-kit`. We did not verify the deployed WASM against the upstream source.
 
-- **Contract ID:** `CCYQXFQIXV6FOLAA4ITLFTBSWZCKC5IZC2BJWCWN2MZGF5ZPACSMZSUS`
+- **Contract ID:** a third-party Testnet contract
 - **Report:** `kyf-20260917T190742Z-13329bb0` (JSON and PDF)
 - **Baseline:** 7 functions, 9 UDTs, 34,105 bytes of WASM
 - **Executed:** 110 vectors, 8 broadcast transactions, 9 transactions with a hash
@@ -387,4 +387,4 @@ Before the Breach.
 | Composite UDT fixture     | `CDVIVACU3XJQYHLFNWYA3OE3DRRN2S3UDFK43654C3AS4QZFAPFFD5IZ` | `kyf-20260909T235037Z-99dcfda0` | 6         | 4    | 57      | 57        | 57        | 0        |
 | Vulnerable fixture        | `CDYUQRWYE6INSGTMJWHPU32VSWVOZ456EUHJMMQXTCFXPFUXPH2JTPV7` | `kyf-20260911T220317Z-074f925b` | 3         | 0    | 16      | 16        | 16        | 1        |
 | Real AMM                  | `CCSJ3REOFONMUJUINMZWBL45UXJYFXVFSXAWINLTDKFNEYBCRR4VF2Q2` | `kyf-20260917T190315Z-444ca562` | 19        | 6    | 161     | 36        | 36        | 127      |
-| Real passkey wallet       | `CCYQXFQIXV6FOLAA4ITLFTBSWZCKC5IZC2BJWCWN2MZGF5ZPACSMZSUS` | `kyf-20260917T190742Z-13329bb0` | 7         | 9    | 110     | 8         | 9         | 62       |
+| Real passkey wallet       | a third-party Testnet contract                             | `kyf-20260917T190742Z-13329bb0` | 7         | 9    | 110     | 8         | 9         | 62       |
