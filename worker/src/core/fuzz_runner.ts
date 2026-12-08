@@ -8,6 +8,8 @@ import {fuzzFeeVectors} from './fuzzer_fee.js';
 import {fuzzLiquidityVectors} from './fuzzer_liquidity.js';
 import {fuzzMathVectors} from './fuzzer_math.js';
 import type {FuzzResult, FuzzTarget} from './fuzzer_math.js';
+import {FAMILIES_NOTE, familyCoverage} from './family_coverage.js';
+import type {VectorTally} from './family_coverage.js';
 import {evaluateGate, NO_VECTOR_CAUSE} from './gate.js';
 import {containsSecretKey, HARD_MAX_VECTORS} from './guards.js';
 import {TESTNET_RPC_URL} from './network.js';
@@ -150,6 +152,7 @@ export async function runFuzz(scan: ScanResult, options: FuzzOptions, reportId: 
 	const keypair = rng.fork('keypair').keypair();
 	const results: Array<FuzzResult & {family: VectorFamily}> = [];
 	const operationalErrors: string[] = [];
+	const tallies: VectorTally[] = [];
 
 	for (const fn of scan.functions) {
 		const target: FuzzTarget = {
@@ -165,6 +168,7 @@ export async function runFuzz(scan: ScanResult, options: FuzzOptions, reportId: 
 			['liquidity', fuzzLiquidityVectors],
 		] as const;
 		for (const [family, run] of fuzzers) {
+			const {simulationsRun, simulationsSkipped} = server;
 			try {
 				// One independent stream per function/family (CLI labels): one family
 				// generating more values never shifts what another one generates.
@@ -173,6 +177,8 @@ export async function runFuzz(scan: ScanResult, options: FuzzOptions, reportId: 
 			} catch (error) {
 				operationalErrors.push(`${fn.name}/${family}: ${error instanceof Error ? error.message : String(error)}`);
 			}
+
+			tallies.push({functionName: fn.name, family, executed: server.simulationsRun - simulationsRun, notExecuted: server.simulationsSkipped - simulationsSkipped});
 		}
 	}
 
@@ -283,6 +289,8 @@ export async function runFuzz(scan: ScanResult, options: FuzzOptions, reportId: 
 		findings,
 		invocations,
 		coverage: {
+			families: familyCoverage(tallies, rows, allowed),
+			familiesNote: FAMILIES_NOTE,
 			notEvaluated,
 			operationalErrors: [...operational.map(r => `${r.functionName}::${r.vectorName}: ${r.details}`), ...operationalErrors],
 			notRun: ['call-order sequences (they need state carried between calls, which a simulation does not keep)'],
