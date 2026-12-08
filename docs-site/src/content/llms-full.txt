@@ -201,11 +201,38 @@ Sign in with GitHub on first connect. Testnet only, simulation only: no
 transactions are sent and no keys are handled.
 
 Tools:
-  list_functions, scan_contract, fuzz_contract, get_report, report_card
+  list_functions, scan_contract, set_context, fuzz_contract, get_status,
+  cancel_job, get_report, report_card
   (report_card: PNG summary card plus the same summary as text, owner-only)
+  (fuzz_contract async=true returns a job_id; follow it with get_status, stop
+  it with cancel_job)
+
+Gate: every fuzz report has a gate. FAIL: a counted finding reaches fail_on
+(info, low, medium, high or critical; default medium). Supported findings count;
+include_hypotheses and include_inconclusive add those statuses. INCOMPLETE: not
+FAIL, but part of the run is missing; it is not a PASS. PASS: this run had no
+finding that counts. It does not mean the contract is secure.
+
+Report: get_report format="markdown" gives a readable summary of a fuzz report;
+"json" (default) gives everything. Findings are grouped by function, signal,
+severity, status and execution trace, so two different errors with the same
+trace could end up together.
+
+Reproduce: each finding carries a "stellar contract invoke ... --send=no"
+command (simulation only, needs the Stellar CLI), or the reason none can be
+written.
+
+Coverage: coverage.families counts, per family (math, access, fee, liquidity)
+and function, what was generated, executed, accepted, rejected by the contract
+(by error code and name), trapped in the VM or not executed.
+
+Agent skill: kuyfi-audit, in skills/kuyfi-audit of the repository (branch
+instawards-3/mcp). Copy that folder into ~/.claude/skills/ or a project's
+.claude/skills/ (Claude Code and Cursor read it).
 
 Limits: 20 fuzz_contract runs per hour per user; authorization checks are
-reported as not evaluated (a simulation does not enforce authorization); no
+not enforced by a simulation (an accepted access vector is reported as not
+evaluated; a rejected one may have failed a check unrelated to permissions); no
 state is kept between simulated calls; zero findings is not proof of security.
 The CLI + this file remain the local alternative.
 

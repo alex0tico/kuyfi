@@ -9,7 +9,11 @@ import {
 	MCP_CLAUDE_CODE,
 	MCP_CONFIG_CURSOR,
 	MCP_CURSOR_LINK,
+	MCP_GUIDE,
 	MCP_LIMITS,
+	MCP_SKILL_INSTALL,
+	MCP_SKILL_NOTE,
+	MCP_SKILL_URL,
 	MCP_STATUS,
 	MCP_TOOLS,
 	MCP_URL,
@@ -23,6 +27,8 @@ const toc = [
 	{id: 'cursor', label: 'Cursor'},
 	{id: 'vscode', label: 'VS Code'},
 	{id: 'tools', label: 'Herramientas'},
+	...MCP_GUIDE.map((g) => ({id: g.id, label: g.title})),
+	{id: 'skill', label: 'Skill kuyfi-audit'},
 	{id: 'limits', label: 'Límites'},
 	{id: 'verify', label: 'Verificar'},
 	{id: 'fallback', label: 'CLI y TUI'},
@@ -159,22 +165,41 @@ const statusLabel = MCP_STATUS === 'available' ? 'available · remoto' : 'unavai
 		</figcaption>
 	</figure>
 
-	<h2 id="limits">6 · Límites y limitaciones</h2>
+	{
+		MCP_GUIDE.map((section) => (
+			<>
+				<h3 id={section.id}>{section.title}</h3>
+				<ul>
+					{section.points.map((point) => <li>{point}</li>)}
+				</ul>
+			</>
+		))
+	}
+
+	<h2 id="skill">6 · Skill kuyfi-audit</h2>
+	<p>{MCP_SKILL_NOTE}</p>
+	<pre><code>{MCP_SKILL_INSTALL}</code></pre>
+	<div class="inline-copy">
+		<CopyButton text={MCP_SKILL_INSTALL} label="COPY" />
+	</div>
+	<p><a href={MCP_SKILL_URL}>Ver la skill en GitHub</a></p>
+
+	<h2 id="limits">7 · Límites y limitaciones</h2>
 	<ul>
 		{MCP_LIMITS.map((l) => <li>{l}</li>)}
 	</ul>
 
-	<h2 id="verify">7 · Verificar la conexión</h2>
+	<h2 id="verify">8 · Verificar la conexión</h2>
 	<ul>
 		<li>El cliente lista el server <code>kuyfi</code> sin error y completa el login con GitHub.</li>
-		<li>Las cinco tools <code>list_functions</code>, <code>scan_contract</code>, <code>fuzz_contract</code>, <code>get_report</code> y <code>report_card</code> son visibles.</li>
+		<li>Las {MCP_TOOLS.length} tools son visibles: {MCP_TOOLS.map((t) => t.name).join(', ')}.</li>
 		<li>
 			Una llamada a <code>list_functions</code> con un Contract ID de Testnet autorizado devuelve
 			sus funciones y tipos.
 		</li>
 	</ul>
 
-	<h2 id="fallback">8 · Alternativa: CLI y TUI</h2>
+	<h2 id="fallback">9 · Alternativa: CLI y TUI</h2>
 	<p>
 		El MCP es la vía sin instalación. Si prefieres local, el CLI y la TUI siguen siendo la
 		alternativa completa:

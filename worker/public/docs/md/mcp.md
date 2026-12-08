@@ -50,8 +50,11 @@ code --add-mcp '{"name":"kuyfi","type":"http","url":"https://kuyfi-mcp.alexbnjmn
 
 - `list_functions` — Lista las funciones de un contrato de Testnet con sus tipos de entrada y de salida.
 - `scan_contract` — Devuelve la superficie de ataque (funciones y tipos) y guarda el reporte 24 h con un report_id.
-- `fuzz_contract` — Genera vectores de ataque y los ejecuta solo en simulación (hasta 50 vectores; 20 corridas por hora y usuario).
-- `get_report` — Recupera un reporte que creaste antes; solo lo puede leer quien lo creó.
+- `set_context` — Guarda roles, valores conocidos y una seed opcional para fuzz_contract y devuelve un context_id (24 h, 30 por hora). Rechaza claves secretas.
+- `fuzz_contract` — Genera vectores de ataque y los ejecuta solo en simulación (hasta 50 vectores; 20 corridas por hora y usuario). Acepta context_id, seed, fail_on y async.
+- `get_status` — Estado de un trabajo encolado con async=true: queued, running, done (con report_id), failed o cancelled.
+- `cancel_job` — Cancela un trabajo encolado o en curso; no guarda reporte y la corrida sigue contando en la cuota.
+- `get_report` — Recupera un reporte que creaste antes, en json (por defecto) o markdown; solo lo puede leer quien lo creó.
 - `report_card` — Genera una tarjeta PNG con el resumen de un reporte tuyo, más el mismo resumen en texto; solo la ve quien creó el reporte.
 
 ## Report card
@@ -60,11 +63,48 @@ code --add-mcp '{"name":"kuyfi","type":"http","url":"https://kuyfi-mcp.alexbnjmn
 Real output of report_card for scan_contract on the demo contract (Testnet, 2026-10-26). Reports expire after 24 hours.
 Illustrative samples: the first uses the figures of a real run on the demo contract but its date and report ID are placeholders; the second is a made-up sample, not a result from a real contract.
 
+## Gate y fail_on
+
+- Cada reporte de fuzz trae un gate: PASS, FAIL o INCOMPLETE.
+- FAIL: un hallazgo que cuenta llega a la severidad fail_on (info, low, medium, high o critical; por defecto medium). Cuentan los hallazgos supported; include_hypotheses e include_inconclusive suman los otros estados.
+- INCOMPLETE: no hay FAIL, pero faltó parte de la corrida (vectores saltados por el límite, timeouts, errores operativos o ningún vector ejecutado). No equivale a PASS.
+- PASS significa que esta corrida no tuvo hallazgos que cuenten. No significa que el contrato sea seguro.
+
+## Reporte en Markdown
+
+- get_report con format="markdown" devuelve un resumen legible de un reporte de fuzz: gate, hallazgos agrupados, cobertura, lo no evaluado o no ejecutado, red, seed y fecha.
+- Los hallazgos se agrupan por función, señal, severidad, estado y traza de ejecución. Dos errores distintos con la misma traza podrían quedar en el mismo grupo.
+- format="json" (por defecto) devuelve el reporte completo, con todos los hallazgos sin agrupar.
+
+## Reproducir un hallazgo
+
+- Cada hallazgo trae un comando stellar contract invoke con --send=no: solo simula y necesita la Stellar CLI.
+- Si un argumento no se puede escribir en la línea de comandos, no hay comando y se indica el motivo.
+- Se ejecuta contra el ledger actual, que puede haber cambiado desde la corrida.
+
+## Cobertura por familia
+
+- coverage.families cuenta, por familia (math, access, fee, liquidity) y por función, los vectores generados, ejecutados y no ejecutados.
+- De los ejecutados indica cuántos fueron aceptados, rechazados por el contrato (con código y nombre del error), errores de la VM, otros rechazos o sin resultado.
+- Un vector rechazado por una validación del contrato no llegó a la lógica que está detrás de esa validación.
+
+## Skill kuyfi-audit
+
+La skill kuyfi-audit guía al agente para auditar un contrato sin exagerar el resultado. La copia en ~/.claude/skills/ sirve para Claude Code y Cursor; para un solo proyecto usa .claude/skills/ dentro de él. Luego pide: /kuyfi-audit seguido del Contract ID.
+
+```bash
+git clone --depth 1 --branch instawards-3/mcp https://github.com/alex0tico/kuyfi.git kuyfi-repo
+mkdir -p ~/.claude/skills
+cp -r kuyfi-repo/skills/kuyfi-audit ~/.claude/skills/
+```
+
+https://github.com/alex0tico/kuyfi/tree/instawards-3/mcp/skills/kuyfi-audit
+
 ## Limits
 
-- Cuota: 20 corridas de fuzz_contract por hora y por usuario; los reportes duran 24 h.
+- Cuota: 20 corridas de fuzz_contract por hora y por usuario (una corrida encolada cuenta aunque se cancele); los reportes duran 24 h.
 - Solo Testnet; fuzz_contract solo acepta mode="simulate". No se envía ninguna transacción ni se manejan claves.
-- Las pruebas de autorización quedan «no evaluadas»: la simulación registra la autorización pero no la aplica.
+- La simulación registra la autorización pero no la aplica: un vector de acceso aceptado queda «no evaluado», y uno rechazado pudo serlo por una validación ajena a los permisos.
 - La simulación no conserva estado entre llamadas: las secuencias que dependen de estado no se ejercitan.
 - Cero hallazgos no es prueba de seguridad: el reporte dice «no findings in this run» y los inconclusos se informan como inconclusos.
 

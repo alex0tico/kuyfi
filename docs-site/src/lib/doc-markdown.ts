@@ -13,6 +13,10 @@ import {
 	MCP_URL,
 	MCP_VSCODE_CLI,
 	MCP_VSCODE_LINK,
+	MCP_GUIDE,
+	MCP_SKILL_INSTALL,
+	MCP_SKILL_NOTE,
+	MCP_SKILL_URL,
 } from '../content/mcp';
 import {SITE} from '../content/nav';
 
@@ -597,7 +601,7 @@ Canonical: https://github.com/alex0tico/kuyfi/blob/main/CHANGELOG.md
 - Testnet only
 - Findings = signals
 - Prefer \`kuyfi <ID> --json\`
-- Do not invent MCP tools beyond the five documented ones (list_functions, scan_contract, fuzz_contract, get_report, report_card)
+- Do not invent MCP tools beyond the eight documented ones (list_functions, scan_contract, set_context, fuzz_contract, get_status, cancel_job, get_report, report_card)
 
 See also: /docs/agent-setup
 `,
@@ -714,6 +718,18 @@ ${MCP_TOOLS.map(t => `- \`${t.name}\` — ${t.desc}`).join('\n')}
 \`report_card\` returns a PNG summary card plus the same summary as text; the client decides whether to show the image.
 Real output of report_card for scan_contract on the demo contract (Testnet, 2026-10-26). Reports expire after 24 hours.
 Illustrative samples: the first uses the figures of a real run on the demo contract but its date and report ID are placeholders; the second is a made-up sample, not a result from a real contract.
+
+${MCP_GUIDE.map(g => `## ${g.title}\n\n${g.points.map(point => `- ${point}`).join('\n')}`).join('\n\n')}
+
+## Skill kuyfi-audit
+
+${MCP_SKILL_NOTE}
+
+\`\`\`bash
+${MCP_SKILL_INSTALL}
+\`\`\`
+
+${MCP_SKILL_URL}
 
 ## Limits
 

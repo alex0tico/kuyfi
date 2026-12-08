@@ -12,15 +12,43 @@ Add it from Claude Code:
 
 - list_functions: lists a contract's functions with their input and output types.
 - scan_contract: returns the contract's attack surface (functions, types) and saves a report for 24 hours.
-- get_report: retrieves a report you created earlier; reports are private to the user who created them.
+- set_context: saves roles, known values and an optional seed for fuzz_contract; returns a context_id. Refuses secret keys.
+- fuzz_contract: generates attack vectors and runs them in simulation only (mode=simulate, up to 50 vectors, 20 runs per hour per user). Takes context_id, seed, fail_on and async.
+- get_status: status of a job queued with async=true.
+- cancel_job: cancels a queued or running job; no report is saved.
+- get_report: retrieves a report you created earlier, as json (default) or markdown; reports are private to the user who created them.
 - report_card: renders a PNG summary card (plus the same summary as text) for one of your reports; owner-only.
-- fuzz_contract: generates attack vectors and runs them in simulation only (mode=simulate, up to 50 vectors, 20 runs per hour per user).
+
+## Reading a fuzz run
+
+Gate: every fuzz report has a gate. FAIL: a counted finding reaches fail_on
+(info, low, medium, high or critical; default medium). Supported findings count;
+include_hypotheses and include_inconclusive add those statuses. INCOMPLETE: not
+FAIL, but part of the run is missing; it is not a PASS. PASS: this run had no
+finding that counts. It does not mean the contract is secure.
+
+Report: get_report format="markdown" gives a readable summary of a fuzz report;
+"json" (default) gives everything. Findings are grouped by function, signal,
+severity, status and execution trace, so two different errors with the same
+trace could end up together.
+
+Reproduce: each finding carries a "stellar contract invoke ... --send=no"
+command (simulation only, needs the Stellar CLI), or the reason none can be
+written.
+
+Coverage: coverage.families counts, per family (math, access, fee, liquidity)
+and function, what was generated, executed, accepted, rejected by the contract
+(by error code and name), trapped in the VM or not executed.
+
+Agent skill: kuyfi-audit, in skills/kuyfi-audit of the repository (branch
+instawards-3/mcp). Copy that folder into ~/.claude/skills/ or a project's
+.claude/skills/ (Claude Code and Cursor read it).
 
 ## Limits
 
 - Stellar Testnet only. There is no mainnet support.
 - Simulation only: the server never signs or sends transactions and never handles keys.
-- Simulation does not evaluate authorization, so access-control vectors are reported as not evaluated.
+- Simulation does not enforce authorization: an accepted access vector is reported as not evaluated, and a rejected one may have failed a check unrelated to permissions.
 - Zero findings is not proof of security. Results are hypotheses and observations, not a replacement for a manual audit.
 
 ## Links

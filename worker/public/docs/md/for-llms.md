@@ -24,6 +24,6 @@ note: "Plain Markdown for LLMs/agents — NOT MDX (Markdown+JSX)."
 - Testnet only
 - Findings = signals
 - Prefer `kuyfi <ID> --json`
-- Do not invent MCP tools beyond the five documented ones (list_functions, scan_contract, fuzz_contract, get_report, report_card)
+- Do not invent MCP tools beyond the eight documented ones (list_functions, scan_contract, set_context, fuzz_contract, get_status, cancel_job, get_report, report_card)
 
 See also: /docs/agent-setup
