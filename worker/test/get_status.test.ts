@@ -113,7 +113,7 @@ describe('get_status', () => {
 		for (const bad of ['', 'job-x', 'kyf-20261124T000000Z-0123456789ab', 'ctx-20261124T000000Z-0123456789ab']) {
 			const r = await status(bad);
 			expect(r.isError).toBe(true);
-			expect(text(r)).toBe('Invalid job_id format.');
+			expect(text(r)).toBe('Invalid job_id: expected the job_id returned by fuzz_contract with async=true.');
 		}
 
 		expect(runner.objects.size).toBe(0);

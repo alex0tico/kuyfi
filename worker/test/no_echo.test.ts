@@ -107,9 +107,32 @@ describe('no tool error repeats the input', () => {
 		expect(await say('fuzz_contract', {contract_id: ID, fail_on: MARK})).toMatch(/fail_on: .*"info"\|"low"\|"medium"\|"high"\|"critical"/);
 		expect(await say('get_report', {report_id: 'x', format: MARK})).toMatch(/format: .*"json"\|"markdown"/);
 		expect(await say('get_status', {job_id: 'x', [MARK]: 1})).toContain('1 unrecognized field(s). Accepted: job_id.');
-		expect(await say('set_context', context({roles: {[MARK]: 5}}))).toContain('context.roles.(entry): ');
+		expect(await say('set_context', context({roles: {[MARK]: 5}}))).toContain('context.roles[1]: ');
 		expect(await say('set_context', context({knownValues: {n: {type: 'u32', value: 1, [MARK]: 1}}}))).toContain('Accepted: type, value.');
-		expect(await say('set_context', context({roles: {ok: ADDRESS, admin: MARK}}))).toContain('roles entry 2 is not a valid Stellar address');
+		expect(await say('set_context', context({roles: {ok: ADDRESS, admin: MARK}}))).toContain('context.roles[2] is not a valid Stellar address');
+	});
+
+	it.each([
+		['fuzz_contract', {contract_id: MARK}, /Invalid contract_id: .*56-character/],
+		['fuzz_contract', {contract_id: ID, network: MARK}, /Invalid network: .*"testnet"/],
+		['fuzz_contract', {contract_id: ID, mode: MARK}, /Invalid mode: .*"simulate"/],
+		['fuzz_contract', {contract_id: ID, max_vectors: 12345678901}, /max_vectors.*(between 1 and 50|<=)/],
+		['fuzz_contract', {contract_id: ID, seed: MARK}, /seed: .*expected number/],
+		['fuzz_contract', {contract_id: ID, context_id: MARK}, /Invalid context_id: .*set_context/],
+		['fuzz_contract', {contract_id: ID, async: MARK}, /async: .*expected boolean/],
+		['get_report', {report_id: MARK}, /Invalid report_id: .*scan_contract or fuzz_contract/],
+		['report_card', {report_id: MARK}, /Invalid report_id: /],
+		['get_status', {job_id: MARK}, /Invalid job_id: .*async=true/],
+		['cancel_job', {job_id: MARK}, /Invalid job_id: .*async=true/],
+		['set_context', context({knownValues: {a: {type: 'u32', value: 1}, [MARK]: {type: MARK, value: 1}}}), /context\.knownValues\[2\]\.type: .*"address"\|"u32"/],
+		['set_context', context({knownValues: {a: {type: 'u32', value: 1}, [MARK]: {type: 'u32', value: [MARK]}}}), /context\.knownValues\[2\]\.value: .*a string, a number or a boolean/],
+		['set_context', context({knownValues: {[MARK]: {type: 'u32', value: MARK}}}), /context\.knownValues\[1\]\.value must be an integer/],
+		['set_context', {context: {version: MARK}}, /context\.version: .*expected 1/],
+		['set_context', context({roles: MARK}), /context\.roles: .*expected record/],
+	])('%s %j names the field and what it accepts', async (name, args, expected) => {
+		const message = errorOf(await client.callTool({name, arguments: args as Record<string, unknown>}));
+		expect(message).toMatch(expected);
+		expect(message).not.toContain(MARK);
 	});
 
 	it.each([

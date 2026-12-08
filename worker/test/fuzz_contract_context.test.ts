@@ -103,7 +103,7 @@ describe('fuzz_contract with context_id', () => {
 
 		const malformed = await fuzzContract(makeCtx(kv), {contract_id: FAKE_ID, context_id: 'kyf-20261124T000000Z-0123456789ab'});
 		expect(malformed.isError).toBe(true);
-		expect(text(malformed)).toBe('Invalid context_id format.');
+		expect(text(malformed)).toBe('Invalid context_id: expected the context_id returned by set_context (ctx-...).');
 
 		expect([...kv.store.keys()].filter(k => k.startsWith('rl:fuzz:'))).toEqual([]);
 		expect(sim).toEqual([]);

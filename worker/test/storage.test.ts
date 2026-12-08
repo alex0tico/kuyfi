@@ -44,7 +44,7 @@ describe('context storage', () => {
 	it('rejects a malformed context_id before touching KV, including a report_id', async () => {
 		const kv = new FakeKv();
 		for (const bad of ['', 'ctx-x', 'kyf-20261124T000000Z-0123456789ab', 'ctx-20261124T000000Z-0123456789ab:x']) {
-			await expect(loadContext(asKv(kv), 'alice', bad)).rejects.toThrow('Invalid context_id format.');
+			await expect(loadContext(asKv(kv), 'alice', bad)).rejects.toThrow('Invalid context_id: expected the context_id returned by set_context');
 		}
 	});
 });

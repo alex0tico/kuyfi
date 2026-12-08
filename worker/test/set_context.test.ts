@@ -44,9 +44,9 @@ describe('set_context', () => {
 			context: {version: 1, extra: true, roles: {admin: 'not-an-address'}, knownValues: {n: {type: 'u32', value: 'abc'}}},
 		});
 		expect(r.isError).toBe(true);
-		expect(text(r)).toContain('unknown top-level key; accepted: version, roles, knownValues');
-		expect(text(r)).toContain('roles entry 1 is not a valid Stellar address');
-		expect(text(r)).toContain('knownValues entry 1.value must be an integer');
+		expect(text(r)).toContain('context has an unknown field; accepted: version, roles, knownValues');
+		expect(text(r)).toContain('context.roles[1] is not a valid Stellar address');
+		expect(text(r)).toContain('context.knownValues[1].value must be an integer');
 		expect(kv.store.size).toBe(0);
 
 		expect((await setContext(makeCtx(kv), {context: {...valid, version: 2}})).isError).toBe(true);

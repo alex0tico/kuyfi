@@ -107,27 +107,28 @@ const NAME_RULE = 'names start with a letter or _ and have at most 64 letters, d
 
 /**
  * Validates untrusted JSON into a ContextConfig; throws ContextConfigError.
- * Problems point at an entry by its position: they never repeat what was sent.
+ * Problems name the field, with an entry written as its position (from 1), since
+ * its name was chosen by the caller. They never repeat what was sent.
  */
 export function parseContextConfig(raw: unknown): ContextConfig {
 	const problems: string[] = [];
 	if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
-		throw new ContextConfigError(['configuration must be a JSON object']);
+		throw new ContextConfigError(['context must be a JSON object']);
 	}
 
 	const obj = raw as Record<string, unknown>;
 	if (Object.keys(obj).some(key => !['version', 'roles', 'knownValues'].includes(key)))
-		problems.push('unknown top-level key; accepted: version, roles, knownValues');
+		problems.push('context has an unknown field; accepted: version, roles, knownValues');
 
-	if (obj['version'] !== 1) problems.push('version must be 1');
+	if (obj['version'] !== 1) problems.push('context.version must be 1');
 
 	const roles: Record<string, string> = {};
 	const rawRoles = obj['roles'] ?? {};
 	if (typeof rawRoles !== 'object' || rawRoles === null) {
-		problems.push('roles must be an object');
+		problems.push('context.roles must be an object');
 	} else {
 		for (const [i, [name, value]] of Object.entries(rawRoles).entries()) {
-			const key = `roles entry ${i + 1}`;
+			const key = `context.roles[${i + 1}]`;
 			if (!NAME.test(name)) problems.push(`${key}: invalid name (${NAME_RULE})`);
 			else if (typeof value !== 'string' || !isValidAddress(value))
 				problems.push(`${key} is not a valid Stellar address (G... or C...)`);
@@ -138,10 +139,10 @@ export function parseContextConfig(raw: unknown): ContextConfig {
 	const knownValues: Record<string, KnownValue> = {};
 	const rawKnown = obj['knownValues'] ?? {};
 	if (typeof rawKnown !== 'object' || rawKnown === null) {
-		problems.push('knownValues must be an object');
+		problems.push('context.knownValues must be an object');
 	} else {
 		for (const [i, [name, value]] of Object.entries(rawKnown).entries()) {
-			const key = `knownValues entry ${i + 1}`;
+			const key = `context.knownValues[${i + 1}]`;
 			if (!NAME.test(name)) problems.push(`${key}: invalid name (${NAME_RULE})`);
 			else if (typeof value !== 'object' || value === null)
 				problems.push(`${key} must be an object {type, value}`);

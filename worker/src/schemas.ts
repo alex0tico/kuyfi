@@ -8,15 +8,30 @@ import { MAX_SEED } from "./core/seed.js";
  * tests can register them on a real McpServer. Strict objects: an unknown or
  * misspelled key is rejected instead of being dropped silently.
  *
- * No error repeats what was sent. The SDK prints each issue as "path: message",
- * and both can hold names the caller typed, so they are rewritten here.
+ * An error names the wrong field, from the schema, and what it accepts. It never
+ * repeats what was sent. The SDK prints each issue as "path: message", and both
+ * can hold names the caller typed, so they are rewritten here.
  */
 
 /** Fields whose keys are chosen by the caller. */
 const FREE_KEYS = new Set(["roles", "knownValues"]);
 
-function quietPath(path: PropertyKey[]): PropertyKey[] {
-	return path.map((segment, i) => (i > 0 && FREE_KEYS.has(String(path[i - 1])) ? "(entry)" : segment));
+/** An entry under a free key is written as its position, from 1: context.knownValues[2].value. */
+function quietPath(path: PropertyKey[], input: unknown): PropertyKey[] {
+	const out: PropertyKey[] = [];
+	let node = input;
+	for (const segment of path) {
+		const parent = String(out.at(-1));
+		if (FREE_KEYS.has(parent) && typeof node === "object" && node !== null) {
+			out[out.length - 1] = `${parent}[${Object.keys(node).indexOf(String(segment)) + 1}]`;
+		} else {
+			out.push(segment);
+		}
+
+		node = (node as Record<PropertyKey, unknown> | undefined)?.[segment];
+	}
+
+	return out;
 }
 
 function acceptedFields(shape: z.ZodRawShape, path: PropertyKey[]): string[] {
@@ -40,7 +55,7 @@ function quiet<S extends z.ZodObject>(schema: S, refuse?: (input: unknown) => st
 				issue.code === "unrecognized_keys"
 					? `${issue.keys.length} unrecognized field(s). Accepted: ${acceptedFields(schema.shape, issue.path).join(", ")}.`
 					: issue.message;
-			ctx.addIssue({ code: "custom", message, path: quietPath(issue.path) });
+			ctx.addIssue({ code: "custom", message, path: quietPath(issue.path, input) });
 		}
 
 		return z.NEVER;
@@ -57,7 +72,9 @@ export const seedInput = z
 
 const knownValue = z.strictObject({
 	type: z.enum(["address", "u32", "i32", "u64", "i64", "u128", "i128", "bool", "symbol", "string"]),
-	value: z.union([z.string(), z.number(), z.boolean()]).describe("Integers may be given as strings (required beyond 2^53)."),
+	value: z
+		.union([z.string(), z.number(), z.boolean()], { error: "Invalid input: expected a string, a number or a boolean" })
+		.describe("Integers may be given as strings (required beyond 2^53)."),
 });
 
 /** Same shape as the "context" block of the CLI's --config file, so it can be copied as is. */

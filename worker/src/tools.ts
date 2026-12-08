@@ -394,7 +394,7 @@ function publicJob(record: JobRecord) {
 /** One of the caller's own jobs, by id; throws for an invalid id or a job the caller cannot see. */
 async function loadOwnJob(ctx: ToolContext, login: string, jobId: string): Promise<{jobs: JobRunner; record: JobRecord}> {
 	// Checked before any Durable Object is addressed.
-	if (!isJobId(jobId)) throw new ToolError('Invalid job_id format.');
+	if (!isJobId(jobId)) throw new ToolError('Invalid job_id: expected the job_id returned by fuzz_contract with async=true.');
 	if (!ctx.jobs) throw new ToolError('Asynchronous runs are not available on this server.');
 	const record = await ctx.jobs.status(jobId);
 	// Same answer for "missing", "expired" and "someone else's": do not reveal which.

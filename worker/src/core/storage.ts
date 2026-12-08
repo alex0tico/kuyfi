@@ -26,7 +26,7 @@ export async function saveContext(kv: KVNamespace, owner: string, saved: SavedCo
 }
 
 export async function loadContext(kv: KVNamespace, owner: string, contextId: string): Promise<SavedContext> {
-	if (!CONTEXT_ID.test(contextId)) throw new ToolError('Invalid context_id format.');
+	if (!CONTEXT_ID.test(contextId)) throw new ToolError('Invalid context_id: expected the context_id returned by set_context (ctx-...).');
 	const raw = await kv.get(`ctx:${contextId}`);
 	const stored = raw ? (JSON.parse(raw) as StoredContext) : null;
 	// Same answer for "missing", "expired" and "someone else's": do not reveal which.
@@ -70,7 +70,7 @@ export async function loadReport(
 	reportId: string,
 ): Promise<unknown> {
 	if (!/^kyf-\d{8}T\d{6}Z-[0-9a-f]{8,32}$/.test(reportId)) {
-		throw new ToolError('Invalid report_id format.');
+		throw new ToolError('Invalid report_id: expected the report_id returned by scan_contract or fuzz_contract (kyf-...).');
 	}
 
 	const raw = await kv.get(`report:${reportId}`);

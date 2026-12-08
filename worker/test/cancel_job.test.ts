@@ -68,7 +68,7 @@ describe('cancel_job', () => {
 		for (const bad of ['', 'job-x', 'kyf-20261124T000000Z-0123456789ab']) {
 			const r = await cancelJob(ctx(), {job_id: bad});
 			expect(r.isError).toBe(true);
-			expect(text(r)).toBe('Invalid job_id format.');
+			expect(text(r)).toBe('Invalid job_id: expected the job_id returned by fuzz_contract with async=true.');
 		}
 
 		expect(status).not.toHaveBeenCalled();
