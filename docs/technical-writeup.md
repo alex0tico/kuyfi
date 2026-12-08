@@ -388,3 +388,41 @@ Before the Breach.
 | Vulnerable fixture        | `CDYUQRWYE6INSGTMJWHPU32VSWVOZ456EUHJMMQXTCFXPFUXPH2JTPV7` | `kyf-20260911T220317Z-074f925b` | 3         | 0    | 16      | 16        | 16        | 1        |
 | Real AMM                  | `CCSJ3REOFONMUJUINMZWBL45UXJYFXVFSXAWINLTDKFNEYBCRR4VF2Q2` | `kyf-20260917T190315Z-444ca562` | 19        | 6    | 161     | 36        | 36        | 127      |
 | Real passkey wallet       | a third-party Testnet contract                             | `kyf-20260917T190742Z-13329bb0` | 7         | 9    | 110     | 8         | 9         | 62       |
+
+---
+
+## 16. Remote MCP server: delivery evidence, weeks 1 to 4
+
+This section is about the remote MCP server in `worker/`, built after the campaigns above. Its figures are not comparable with theirs: the MCP server only simulates.
+
+Test counts were measured by running the suite at the last code commit of each week. The root suite (CLI, TUI and API) had 152 tests at all four of those commits.
+
+| Week | Delivered                                                                                                                                                                                                         | Commits              | Worker tests at the last commit |
+| ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- | ------------------------------- |
+| 1    | Seed, context and input provenance ported from the CLI; `set_context`; asynchronous runs and `get_status`; the admin-probe fixture                                                                                | `a139743`..`7f1317e` | 129                             |
+| 2    | `cancel_job`; every executed vector listed; CLI vs MCP comparison script; PASS / FAIL / INCOMPLETE gate and `fail_on`                                                                                             | `827c318`..`9e135db` | 182                             |
+| 3    | Secret keys refused; sent values and a reproduce command per finding; family, outcome and error names; coverage by family; grouped findings; Markdown report; `kuyfi-audit` skill                                   | `4fa0b5b`..`8f75ebc` | 341                             |
+| 4    | Generator and labelling fixes; personal access tokens; errors that do not repeat the input; atomic hourly quota; install guide                                                                                     | `b9b28dc`..`f440896` | 402                             |
+
+### CLI vs MCP parity
+
+Each row is one run and stands alone: counts from different runs are not added or compared. The contracts are our own Testnet fixtures: a clean splitter, a vulnerable splitter and admin-probe. The run folders are kept outside the repository.
+
+| Week | Run                                 | Seed and context         | Clean splitter                          | Vulnerable splitter                                         | Admin-probe                                                                |
+| ---- | ----------------------------------- | ------------------------ | --------------------------------------- | ----------------------------------------------------------- | -------------------------------------------------------------------------- |
+| 1    | no saved parity run                 |                          |                                         |                                                             |                                                                            |
+| 2    | `2026-12-04`                        | 2026, no context         | 0 differences                           | 0 differences, 4 findings                                   | 0 differences, 1 expected (verdict), 4 inconclusive findings               |
+| 2    | `2026-12-04-admin-probe-context`    | 20261125, with a context | not run                                 | not run                                                     | 0 differences, 1 expected (verdict), 3 inconclusive findings               |
+| 3    | `2026-12-08-b5`                     | 2026, no context         | 0 differences, 0 expected, gate PASS    | 0 differences, 0 expected, gate FAIL (4 findings, 1 group)  | 0 differences, 1 expected (verdict), gate PASS                             |
+| 4    | `2026-12-08-w4final`                | 2026, no context         | 0 differences, 0 expected, gate PASS    | 0 differences, 0 expected, gate FAIL (4 findings, 1 group)  | 0 differences, 5 expected (below), gate PASS                               |
+
+The runs of week 2 predate the gate, and compared neither the sent values nor the function list.
+
+The five expected differences of the week 4 admin-probe run:
+
+- `initialize` / `UNAUTHORIZED_CALL`: the CLI says `SECURE`; the MCP says not evaluated, because the contract rejected it as already initialized, which says nothing about permissions.
+- `withdraw_fee` / `UNAUTHORIZED_ADDR_CALL`: the CLI says `SECURE`; the MCP says not evaluated, because an amount check rejected it first.
+- The count of vectors with no finding and the count of vectors not evaluated, which follow from the two above.
+- The verdict: the CLI exits 3 under `--fail-on-incomplete` for its inconclusive findings, which do not count against the MCP gate by default.
+
+`PASS` here means the run had no finding that counts against the gate. It does not mean the contract is secure: admin-probe's `withdraw_fee` lacks an authorization check on purpose, and no simulated run above detects it.
