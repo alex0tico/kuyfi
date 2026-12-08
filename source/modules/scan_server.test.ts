@@ -2,7 +2,7 @@ import type {AddressInfo} from 'node:net';
 import type {Server} from 'node:http';
 import test from 'ava';
 import express from 'express';
-import {Keypair} from '@stellar/stellar-sdk';
+import {Keypair, StrKey} from '@stellar/stellar-sdk';
 import {createScanServer} from './scan_server.js';
 
 /**
@@ -11,7 +11,7 @@ import {createScanServer} from './scan_server.js';
  * tests check the 400 and 402 paths only — never a real payment or scan.
  */
 
-const CONTRACT_ID = 'CAV2DLUWVABTEFGWBGJXROWMKNEFT5JJMRISRBRF7K666BQ4J3LFMLHO';
+const CONTRACT_ID = StrKey.encodeContract(Buffer.alloc(32, 1));
 const PAY_TO = Keypair.random().publicKey();
 
 const stubOracle = {
@@ -49,8 +49,7 @@ async function startScanServer() {
 					scheme: 'exact-fx',
 					network: 'stellar:testnet',
 					extra: {
-						fxContract:
-							'CD6PUDBJNDYWLTQPHYU26OCEH4GWR7WN3UIXAEKUP3DQIS3DKJQIF7DL',
+						fxContract: StrKey.encodeContract(Buffer.alloc(32, 2)),
 					},
 				},
 			],

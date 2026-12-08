@@ -30,7 +30,6 @@ const refuse = (reason: string): never => {
 
 const MISMATCH = 'the value does not match the declared type';
 const MAX_DEPTH = 32;
-const SYMBOL = /^\w*$/;
 
 /** Integer types written as plain digits when they are a whole argument. */
 const WIDE: Record<string, string> = {
@@ -83,12 +82,36 @@ function utf8(bytes: Buffer | string): string {
 
 function symbol(value: xdr.ScVal): string {
 	const text = utf8(expect(value, 'scvSymbol').sym());
+	// Any characters are accepted here; see checkMapSymbols for the one exception.
 	if (Buffer.byteLength(text) > 32) refuse('symbol longer than 32 bytes');
-	if (!SYMBOL.test(text)) refuse('symbol with characters outside a-z, A-Z, 0-9 and _');
 	return text;
 }
 
 const isAddress = (type: AnyTypeDef): boolean => ['scSpecTypeAddress', 'scSpecTypeMuxedAddress'].includes(type.switch().name);
+
+/**
+ * The CLI validates everything it puts in a map (a struct is one), at any depth:
+ * there a symbol may only hold a-z, A-Z, 0-9 and _. Elsewhere it does not check.
+ */
+function checkMapSymbols(value: xdr.ScVal, depth: number): void {
+	if (depth > MAX_DEPTH) refuse('value nested too deeply');
+	switch (value.switch().name) {
+		case 'scvSymbol':
+			if (!/^\w*$/.test(utf8(value.sym()))) refuse('symbol with other than a-z, A-Z, 0-9 and _ inside a map or struct');
+			break;
+		case 'scvVec':
+			for (const item of value.vec() ?? []) checkMapSymbols(item, depth + 1);
+			break;
+		case 'scvMap':
+			for (const entry of value.map() ?? []) {
+				checkMapSymbols(entry.key(), depth + 1);
+				checkMapSymbols(entry.val(), depth + 1);
+			}
+
+			break;
+		default:
+	}
+}
 
 /** A value as a whole command-line argument. */
 function argument(value: xdr.ScVal, type: AnyTypeDef, registry: UdtRegistry, depth: number): string {
@@ -168,6 +191,7 @@ function json(value: xdr.ScVal, type: AnyTypeDef, registry: UdtRegistry, depth: 
 			return list(items(value), type.tuple().valueTypes());
 		case 'scSpecTypeMap': {
 			const entries = expect(value, 'scvMap').map() ?? refuse(MISMATCH);
+			checkMapSymbols(value, depth);
 			const keys = entries.map(e => argument(e.key(), type.map().keyType(), registry, depth + 1));
 			if (new Set(keys).size !== keys.length) refuse('map with a repeated key');
 			return `{${entries.map((e, i) => `${jsonString(keys[i]!)}:${inner(e.val(), type.map().valueType())}`).join(',')}}`;
@@ -199,6 +223,7 @@ function struct(value: xdr.ScVal, def: UdtStructDef, inner: Inner, list: List): 
 
 	const entries = expect(value, 'scvMap').map() ?? refuse(MISMATCH);
 	if (entries.length !== def.fields.length) refuse(MISMATCH);
+	checkMapSymbols(value, 0);
 	const names = entries.map(e => symbol(e.key()));
 	// The CLI always sorts the fields by their bytes.
 	if (names.some((n, i) => i > 0 && Buffer.compare(Buffer.from(names[i - 1]!), Buffer.from(n)) >= 0)) {

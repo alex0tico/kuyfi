@@ -177,10 +177,35 @@ describe('toCliArg: quoting', () => {
 	});
 });
 
+describe('toCliArg: symbols the CLI takes although a contract would not declare them', () => {
+	it.each(['a b-c', `it's "x"`, 'a\nb', 'ñandú', '$(id)', '--help', '\u0000'].map(s => [JSON.stringify(s), s]))('%s', (_label, text) => {
+		expect(JSON.parse(raw(sym(text), t.symbol))).toBe(text);
+	});
+
+	it('takes them in a vector and as a union payload', () => {
+		expect(raw(vec(sym('a b')), t.vec(t.symbol))).toBe('["a b"]');
+		const tagged: UdtRegistry = new Map([['Asset', {kind: 'union', name: 'Asset', cases: [{name: 'Other', valueTypes: [t.symbol]}]}]]);
+		expect(toCliArg(vec(sym('Other'), sym('a-b')), t.udt('Asset'), tagged)).toMatchObject({ok: true, raw: '{"Other":"a-b"}'});
+	});
+
+	// stellar-xdr validates the contents of every map it builds.
+	it.each<[string, xdr.ScVal, xdr.ScSpecTypeDef]>([
+		['a map key', map(entry(sym('a b'), V.scvU32(1))), t.map(t.symbol, t.u32)],
+		['a map value', map(entry(V.scvU32(1), sym('a-b'))), t.map(t.u32, t.symbol)],
+		['a vector inside a map', map(entry(V.scvU32(1), vec(sym('ñ')))), t.map(t.u32, t.vec(t.symbol))],
+		['a vector of maps', vec(map(entry(sym('a b'), V.scvU32(1)))), t.vec(t.map(t.symbol, t.u32))],
+		['a struct field', map(entry(sym('tag'), sym('a b'))), t.udt('Tagged')],
+	])('refuses them in %s', (_where, value, type) => {
+		const tagged: UdtRegistry = new Map([['Tagged', {kind: 'struct', name: 'Tagged', fields: [{name: 'tag', type: t.symbol}]}]]);
+		expect(toCliArg(value, type, tagged)).toMatchObject({ok: false, reason: expect.stringMatching(/inside a map or struct/)});
+	});
+});
+
 describe('toCliArg: not expressible, never an exception', () => {
 	it.each<[string, xdr.ScVal, xdr.ScSpecTypeDef, RegExp]>([
 		['a symbol over 32 bytes', sym('a'.repeat(64)), t.symbol, /longer than 32/],
-		['a symbol with other characters', sym('a b-c'), t.symbol, /characters outside/],
+		['a symbol of 33 bytes in 17 characters', sym(`a${'ñ'.repeat(16)}`), t.symbol, /longer than 32/],
+		['a symbol that is not UTF-8', V.scvSymbol(Buffer.from([0xff])), t.symbol, /not valid UTF-8/],
 		['text that is not UTF-8', str(Buffer.from([0xff, 0xfe])), t.string, /not valid UTF-8/],
 		['a BytesN of another length', bytes('ab'), t.bytesN(32), /1 bytes for a BytesN<32>/],
 		['a value of another type', V.scvU32(1), t.i128, /does not match/],
