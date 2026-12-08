@@ -1,5 +1,6 @@
 import {Networks} from '@stellar/stellar-sdk';
 import {toCliArg} from './cli_args.js';
+import type {CliArg} from './cli_args.js';
 import {unusedContextKeys} from './context_config.js';
 import type {ContextConfig} from './context_config.js';
 import {isAdminFunctionByName, fuzzAccessVectors} from './fuzzer_access.js';
@@ -12,6 +13,7 @@ import {containsSecretKey, HARD_MAX_VECTORS} from './guards.js';
 import {TESTNET_RPC_URL} from './network.js';
 import {auditProvenance} from './provenance.js';
 import type {InputProvenance, InvocationAudit} from './provenance.js';
+import {buildReproduce} from './reproduce.js';
 import {SCHEMA_VERSION, TOOL} from './public_scan.js';
 import type {Severity, VulnerabilitySignal} from './result_parser.js';
 import {BudgetedServer, NOT_RUN} from './router.js';
@@ -70,12 +72,20 @@ function usedContextKeys(results: FuzzResult[]): string[] {
 /** The provenance of one argument plus, when the CLI can write it, the value that was sent. */
 export type ReportInput = InputProvenance & {value?: string};
 
-/** `value` is the only field added here: parity.mjs compares every other field of an input. */
-function inputsWithValues(r: FuzzResult, registry: UdtRegistry): ReportInput[] {
-	return (r.inputs ?? []).map((input, i) => {
-		const arg = toCliArg(r.args[i]!, r.target.params[i]!.type, registry);
+/** Every argument of a vector as the CLI takes it, in parameter order. */
+function cliArgs(r: FuzzResult, registry: UdtRegistry): Array<{name: string; cli: CliArg}> {
+	return r.target.params.map(({name, type}, i) => {
+		const cli = toCliArg(r.args[i]!, type, registry);
 		// A context saved before set_context refused secret keys may still hold one.
-		return arg.ok && !containsSecretKey(arg.raw) ? {...input, value: arg.raw} : input;
+		return {name, cli: cli.ok && containsSecretKey(cli.raw) ? {ok: false, reason: 'it holds a secret key'} : cli};
+	});
+}
+
+/** `value` is the only field added here: parity.mjs compares every other field of an input. */
+function inputsWithValues(r: FuzzResult, args: Array<{cli: CliArg}>): ReportInput[] {
+	return (r.inputs ?? []).map((input, i) => {
+		const cli = args[i]?.cli;
+		return cli?.ok ? {...input, value: cli.raw} : input;
 	});
 }
 
@@ -110,6 +120,7 @@ interface Row {
 	details: string;
 	/** Every argument of the invocation, in parameter order. */
 	inputs: ReportInput[];
+	args: Array<{name: string; cli: CliArg}>;
 }
 
 /** What makes a run incomplete. NOT_EVALUATED, inconclusive and SECURE vectors never do. */
@@ -159,15 +170,19 @@ export async function runFuzz(scan: ScanResult, options: FuzzOptions, reportId: 
 
 	const executed = results.filter(r => r.result.rawErrorCode !== NOT_RUN);
 	const refused = results.filter(r => r.result.rawErrorCode === NOT_RUN);
-	const rows: Array<Row & {raw: string | null}> = executed.map(r => ({
-		functionName: r.result.functionName,
-		vectorName: r.result.vectorName,
-		signal: r.result.signal,
-		severity: r.result.severity,
-		details: r.result.details,
-		raw: r.result.rawErrorCode,
-		inputs: inputsWithValues(r, scan.udtRegistry),
-	}));
+	const rows: Array<Row & {raw: string | null}> = executed.map(r => {
+		const args = cliArgs(r, scan.udtRegistry);
+		return {
+			functionName: r.result.functionName,
+			vectorName: r.result.vectorName,
+			signal: r.result.signal,
+			severity: r.result.severity,
+			details: r.result.details,
+			raw: r.result.rawErrorCode,
+			inputs: inputsWithValues(r, args),
+			args,
+		};
+	});
 	// In execution order, so runs can be compared vector by vector, not only by their findings.
 	const invocations: Invocation[] = rows.map(r => ({
 		functionName: r.functionName,
@@ -190,6 +205,7 @@ export async function runFuzz(scan: ScanResult, options: FuzzOptions, reportId: 
 			vectorName: r.vectorName,
 			details: r.details,
 			inputs: r.inputs,
+			reproduce: buildReproduce({contractId: scan.contractId, source: keypair.publicKey(), functionName: r.functionName, vectorName: r.vectorName, args: r.args}),
 		}));
 	const byStatus = {supported: 0, hypothesis: 0, inconclusive: 0};
 	for (const f of findings) byStatus[f.status]++;

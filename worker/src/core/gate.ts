@@ -8,7 +8,7 @@ type Status = 'supported' | 'hypothesis' | 'inconclusive';
 export const DEFAULT_FAIL_ON: FailOn = 'medium';
 
 /** The vector names of fuzzer_access.ts, the ones that test who is allowed to call. */
-const ACCESS_VECTORS = new Set(['UNAUTHORIZED_CALL', 'REINIT_ATTACK', 'SELF_CALL_ATTACK', 'UNAUTHORIZED_ADDR_CALL']);
+export const ACCESS_VECTORS = new Set(['UNAUTHORIZED_CALL', 'REINIT_ATTACK', 'SELF_CALL_ATTACK', 'UNAUTHORIZED_ADDR_CALL']);
 
 /** The incomplete cause of a run that executed nothing. */
 export const NO_VECTOR_CAUSE = 'no vector was executed';
